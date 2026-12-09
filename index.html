@@ -3366,19 +3366,34 @@ function vCopia(){
     <div class="warn" style="margin-top:10px">Restaurar substitueix totes les dades actuals de tots els anys.</div>
   </div>`;
 }
-function bindCopia(){
-  $('#expJson').addEventListener('click',()=>{
-    const blob=new Blob([JSON.stringify(S,null,1)],{type:'application/json'});
+/* Baixa una còpia JSON de tot l'estat. `motiu` va al nom del fitxer («abans-restaurar»…) perquè
+   es pugui distingir de les còpies que fas tu. Retorna false si el navegador no l'ha pogut fer. */
+function descarregaCopia(motiu,estat){
+  try{
+    const blob=new Blob([JSON.stringify(estat||S,null,1)],{type:'application/json'});
     const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-    a.download='dietari_copia_'+hui()+'.json';a.click();URL.revokeObjectURL(a.href);
-  });
+    a.download='dietari_copia_'+(motiu?motiu+'_':'')+hui()+'.json';
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+    return true;
+  }catch(e){console.error('No s\'ha pogut fer la còpia',e);return false;}
+}
+/* Abans de qualsevol acció que esborra o substitueix dades: primer una còpia. Si no es pot fer,
+   es pregunta si es vol seguir sense. */
+function copiaAbans(motiu){
+  if(descarregaCopia('abans-'+motiu))return true;
+  return confirm('No s\'ha pogut baixar la còpia de seguretat automàtica.\n\nVols continuar igualment, sense còpia?');
+}
+function bindCopia(){
+  $('#expJson').addEventListener('click',()=>descarregaCopia(''));
   $('#impJson').addEventListener('change',e=>{
     const f=e.target.files[0];if(!f)return;
     const r=new FileReader();
     r.onload=async()=>{try{const d=JSON.parse(r.result);
       if(!d.years||!d.activeYear)throw 0;
       if(!d.years[d.activeYear])throw 0;
-      if(!confirm('Substituir totes les dades actuals per les del fitxer?'))return;
+      if(!confirm('Substituir totes les dades actuals per les del fitxer?\n\nAbans es baixarà una còpia de les dades d\'ara.'))return;
+      if(!copiaAbans('restaurar'))return;
       // migra(): una còpia d'un format antic no té els camps que l'app dona per fets i petaria
       S=d; migra(); saveCache(); pintaAnys(); go('avui');
       // puja immediatament al núvol i espera; així la còpia no es pot perdre en recarregar
@@ -3522,6 +3537,7 @@ function bindConfig(){
   });
   $('#cf_initOl').addEventListener('click',()=>{
     if(!confirm('Carregar els 19 tipus estàndard i ESBORRAR les compres d\'olives de '+S.activeYear+'?'))return;
+    if(!copiaAbans('inicialitzar-olives'))return;
     Y().olivesCat=SEED_OLIVES.map((o,i)=>({id:uid(),nom:o.nom,tipus:o.tipus,ord:i}));
     Y().olivesCompres=[];
     save();alert('Olives inicialitzades.');go('config');
@@ -3542,11 +3558,13 @@ function bindConfig(){
   });
   $('#cf_delTanc').addEventListener('click',()=>{
     if(!confirm('Esborrar TOTS els tancaments setmanals de '+S.activeYear+'? No es pot desfer.'))return;
+    if(!copiaAbans('esborrar-tancaments'))return;
     Y().tanc={};save();alert('Tancaments esborrats.');render();
   });
   $('#cf_reset').addEventListener('click',()=>{
     if(!confirm('Esborrar TOTES les dades introduïdes (dietari, tancaments, banc, factures i compres) de TOTS els anys i començar de zero? No es pot desfer.'))return;
     if(!confirm('Segur del tot? Aquesta acció esborra tots els apunts i no es pot desfer.'))return;
+    if(!copiaAbans('esborrar-tot'))return;
     Object.keys(S.years).forEach(a=>{S.years[a]=anyBuit();});
     S.ccCats=JSON.parse(JSON.stringify(CC_SEED));
     save();pintaAnys();alert('Fet: totes les dades esborrades. Comences de zero.');go('avui');
@@ -3555,6 +3573,7 @@ function bindConfig(){
     if(Object.keys(S.years).length===1){alert('No pots esborrar l\'únic any que hi ha.');return;}
     if(!confirm('Esborrar TOTES les dades de '+S.activeYear+'? No es pot desfer.'))return;
     if(!confirm('Segur? Última confirmació.'))return;
+    if(!copiaAbans('esborrar-any-'+S.activeYear))return;
     delete S.years[S.activeYear];
     S.activeYear=Object.keys(S.years).sort().reverse()[0];
     save();pintaAnys();go('avui');
