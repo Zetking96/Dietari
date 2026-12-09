@@ -3063,11 +3063,16 @@ function olPagNom(b){const v=b||'fact';const o=OL_PAG.find(x=>x[0]===v);return o
 function olPagCurt(b){return !b?'En factura':(b==='fp'?'Fp':'FpL');}
 /* Com es paga una oliva: el que digui la seva fitxa, i si encara no s'hi ha dit mai, el que facin
    les seves compres. Si no, la fitxa diria «en factura» mentre les compres sumen a FpL. */
+/* Les olives de gener a juny del 2026 venen de la importació de l'Excel i són «en factura» a posta:
+   el seu cost ja és dins de les línies de Fp importades. Cap canvi automàtic les ha de tocar, i
+   tampoc han de decidir quina destinació té una oliva (eren totes «en factura»). */
+const OL_IMPORT_FINS='2026-07-01';
+function olImportada(c){return !!(c&&c.set&&c.set<OL_IMPORT_FINS);}
 function olPagDe(p){
   if(!p)return '';
   if(p.blocDef!=null)return p.blocDef;
   const compta={}; let millor='', n=0;
-  (Y().olivesCompres||[]).filter(x=>x.prod===p.id).forEach(x=>{
+  (Y().olivesCompres||[]).filter(x=>x.prod===p.id&&!olImportada(x)).forEach(x=>{
     const k=x.bloc||''; compta[k]=(compta[k]||0)+1;
     if(compta[k]>n){n=compta[k];millor=k;}
   });
@@ -3084,10 +3089,12 @@ function olPagSelectHTML(p){
 }
 /* Les compres ja fetes mantenen la marca que tenien: canviar el defecte ofereix arreglar-les també */
 function ofereixPagACompres(p){
-  const altres=Y().olivesCompres.filter(c=>c.prod===p.id&&(c.bloc||'')!==(p.blocDef||''));
+  const altres=Y().olivesCompres.filter(c=>c.prod===p.id&&!olImportada(c)&&(c.bloc||'')!==(p.blocDef||''));
   if(!altres.length)return;
   const quantes=altres.length===1?'a la compra':'a les '+altres.length+' compres';
-  if(confirm('Aplicar «'+olPagNom(p.blocDef)+'» també '+quantes+' de '+p.nom+' de '+S.activeYear+'?\n\nAixò sí que mou les xifres de Fp.'))
+  const nImp=Y().olivesCompres.filter(c=>c.prod===p.id&&olImportada(c)).length;
+  if(confirm('Aplicar «'+olPagNom(p.blocDef)+'» també '+quantes+' de '+p.nom+' de '+S.activeYear+'?\n\nAixò sí que mou les xifres de Fp.'+
+    (nImp?'\n\nLes '+nImp+' de gener a juny no es toquen: venen de l\'Excel i ja són dins del Fp.':'')))
     altres.forEach(c=>{c.bloc=p.blocDef||'';});
 }
 function formOlivaCat(p){
