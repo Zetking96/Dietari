@@ -2809,7 +2809,7 @@ function vOlives(){
     return `<td class="n ${bo?'pos':'neg'}">${eur0(b.ben)}</td><td class="n">${pes!=null?pes.toFixed(1)+' %':'—'}</td>`;
   };
   h+='<div class="card"><h3>Catàleg ('+cat.length+' tipus)</h3><div class="scrollx"><table><thead><tr><th>Nom</th><th>Tipus</th><th>Com es paga</th><th class="n">Venda €/kg</th><th class="n">Benefici</th><th class="n">% del total</th></tr></thead><tbody>'+
-    cat.map(p=>`<tr class="clickable" data-olcat="${p.id}"><td>${esc(p.nom)}</td><td>${esc(p.tipus)}</td><td>${olPagCurt(olPagDe(p))}</td><td class="n">${p.pv!=null&&p.pv!==''?num(p.pv).toFixed(2):'<span class="muted">—</span>'}</td>`+cellBenProd(p)+'</tr>').join('')+
+    cat.map(p=>`<tr class="clickable" data-olcat="${p.id}"><td>${esc(p.nom)}</td><td>${esc(p.tipus)}</td><td>${olPagSelectHTML(p)}</td><td class="n">${p.pv!=null&&p.pv!==''?num(p.pv).toFixed(2):'<span class="muted">—</span>'}</td>`+cellBenProd(p)+'</tr>').join('')+
     `<tr class="total"><td colspan="4">Benefici de l'any</td><td class="n ${benAny.ben>=0?'pos':'neg'}">${benAny.cost?eur0(benAny.ben):'—'}</td><td class="n">${benAny.cost?'100,0 %':'—'}</td></tr>`+
     '</tbody></table></div>'+
     `<p class="muted" style="margin:8px 2px 0">El benefici de cada oliva és el de tot l'any ${S.activeYear}, i el % és el tros que li toca del benefici total.`+
@@ -2853,6 +2853,22 @@ function olPagDe(p){
   return millor;
 }
 function olBlocDef(prodId){return olPagDe((Y().olivesCat||[]).find(x=>x.id===prodId));}
+/* Desplegable de la columna «Com es paga» del catàleg: canviar-hi la destinació per defecte sense
+   obrir la fitxa. És el mateix camp (`blocDef`) que la fitxa, i viatja amb la resta de dades al núvol. */
+function olPagSelectHTML(p){
+  const ara=olPagDe(p);
+  return `<select data-olpag="${p.id}" style="width:auto;min-width:96px;padding:4px 6px;font-size:.85rem">`+
+    OL_PAG.map(([v])=>{const val=v==='fact'?'':v;return `<option value="${val}" ${val===ara?'selected':''}>${olPagCurt(val)}</option>`;}).join('')+
+    '</select>';
+}
+/* Les compres ja fetes mantenen la marca que tenien: canviar el defecte ofereix arreglar-les també */
+function ofereixPagACompres(p){
+  const altres=Y().olivesCompres.filter(c=>c.prod===p.id&&(c.bloc||'')!==(p.blocDef||''));
+  if(!altres.length)return;
+  const quantes=altres.length===1?'a la compra':'a les '+altres.length+' compres';
+  if(confirm('Aplicar «'+olPagNom(p.blocDef)+'» també '+quantes+' de '+p.nom+' de '+S.activeYear+'?\n\nAixò sí que mou les xifres de Fp.'))
+    altres.forEach(c=>{c.bloc=p.blocDef||'';});
+}
 function formOlivaCat(p){
   const nou=!p; p=p||{tipus:'Granel',nom:''};
   const pagAra=olPagDe(p);
@@ -2874,13 +2890,7 @@ function formOlivaCat(p){
       if(!obj.nom){alert('Falta el nom.');return;}
       if(obj.ord==null)obj.ord=Y().olivesCat.reduce((m,x)=>Math.max(m,x.ord==null?-1:x.ord),-1)+1;
       if(p.id){const i=Y().olivesCat.findIndex(x=>x.id===p.id);Y().olivesCat[i]=obj;}else Y().olivesCat.push(obj);
-      // ofereix arreglar el passat: les compres ja fetes mantenen la marca que tenien
-      if(p.id&&obj.blocDef!==pagAra&&nCompres){
-        const altres=Y().olivesCompres.filter(c=>c.prod===p.id&&(c.bloc||'')!==obj.blocDef);
-        const quantes=altres.length===1?'a la compra':'a les '+altres.length+' compres';
-        if(altres.length&&confirm('Aplicar «'+olPagNom(obj.blocDef)+'» també '+quantes+' de '+obj.nom+' de '+S.activeYear+'?\n\nAixò sí que mou les xifres de Fp i FpL.'))
-          altres.forEach(c=>{c.bloc=obj.blocDef;});
-      }
+      if(p.id&&obj.blocDef!==pagAra&&nCompres)ofereixPagACompres(obj);
       save();tancaModal();render();
     });
     const del=el.querySelector('#o_del');
@@ -2981,7 +2991,16 @@ function bindCompres(){
   document.querySelectorAll('[data-editinv]').forEach(el=>el.addEventListener('click',()=>{const s=el.dataset.editinv,i=s.indexOf('|'),t=s.slice(0,i),id=s.slice(i+1);formCompra(t,Y()[t].find(x=>x.id===id));}));
   bindResumLinks(document);
   document.querySelectorAll('[data-ol]').forEach(el=>el.addEventListener('click',()=>formOlivaCompra(Y().olivesCompres.find(x=>x.id===el.dataset.ol))));
-  document.querySelectorAll('[data-olcat]').forEach(el=>el.addEventListener('click',()=>formOlivaCat(Y().olivesCat.find(x=>x.id===el.dataset.olcat))));
+  document.querySelectorAll('[data-olcat]').forEach(el=>el.addEventListener('click',e=>{
+    if(e.target.closest('[data-olpag]'))return;   // el desplegable no obre la fitxa
+    formOlivaCat(Y().olivesCat.find(x=>x.id===el.dataset.olcat));}));
+  document.querySelectorAll('[data-olpag]').forEach(sel=>sel.addEventListener('change',()=>{
+    const p=Y().olivesCat.find(x=>x.id===sel.dataset.olpag); if(!p)return;
+    const abans=olPagDe(p);
+    p.blocDef=sel.value;
+    if(sel.value!==abans)ofereixPagACompres(p);
+    save(); go('compres',{...ctx,tab:'olives'});
+  }));
   document.querySelectorAll('[data-navsetol]').forEach(b=>b.addEventListener('click',()=>go('compres',{tab:'olives',setOl:navSet(ctx.setOl||defaultSet(),parseInt(b.dataset.navsetol)),olGrid:ctx.olGrid,olGridMode:ctx.olGridMode})));
   const es=$('#editSet'); if(es)es.addEventListener('click',()=>formSetmanaOlives(ctx.setOl));
   const ok=$('#olAvisOk');
