@@ -172,6 +172,11 @@ què fan les seves compres) i la graella setmanal ve marcada d'allà; `olivesCom
 sobre el catàleg per a una setmana concreta. Canviar-ho a la fitxa ofereix aplicar-ho a les compres
 ja fetes de l'any — això **sí** que mou Fp i FpL.
 
+La destinació per defecte de cada oliva també es canvia directament des de la columna «Com es
+paga» del catàleg (`olPagSelectHTML`, `[data-olpag]`), sense obrir la fitxa; tant la fitxa com el
+desplegable fan servir `ofereixPagACompres()` per oferir aplicar-ho a les compres ja fetes.
+Regla del Jaume (desembre 2026): **només Kalamata i Morada van «en factura»; la resta, a Fp.**
+
 **`migraOlivesFactura()`** passa a *en factura* tot el que quedi com a `'fpl'`, a cada arrencada i
 sense bandera: `'fpl'` ja no es pot triar, així que tot el que n'aparegui és d'abans (una còpia
 restaurada, per exemple). Deixa a `S._olFactAvis` quantes compres i quants euros s'han mogut, i la
@@ -235,7 +240,7 @@ Y() = S.years[S.activeYear]
 ```
 
 `anyBuit()` → `{dies, tanc, cc, factures, bacalla, conserva, altres, olivesCat, olivesCompres,
-comTpvMes, caixaMes, caixaSet, setmMes, factorConserva}`
+comTpvMes, caixaMes, caixaSet, setmMes, pvProd, factorConserva}`
 
 | Cosa | Forma |
 |---|---|
@@ -321,6 +326,31 @@ La lògica va lligada al **rol**, no al nom → reanomenar és segur, esborrar t
   Les línies sense preu de venda no hi compten i el peu de taula diu quants € queden fora.
   Les olives guarden el preu de venda al **catàleg** (`olivesCat[].pv`, €/kg) amb excepció
   opcional per compra (`olivesCompres[].pv`); `olPv()` resol quin mana.
+  **Buscador** (a dalt de totes les pestanyes de Compres): filtra en directe sense redibuixar
+  (`aplicaCercaCompres`). Tot el que s'ha de poder filtrar porta `data-cerca` amb el text ja
+  passat per `normCerca()` (sense majúscules ni accents); `data-cerca-res` és el que només surt
+  mentre hi ha text (a Olives, «Compres de l'any que coincideixen»). Busca per producte i
+  proveïdor. La cerca viu a `ctx.cerca` i es manté en canviar de pestanya. Si afegeixes una llista
+  nova a Compres, posa-li `data-cerca` i ja queda coberta.
+  **Pestanya «Productes»** (`vProductes`, no és a `COMPRES_TABS` perquè no és un tipus de compra):
+  Bacallà · Olives · Conserva · Altres, producte a producte, amb quantitat, cost amb IVA, preu
+  mitjà i benefici. Fórmula triada pel Jaume (A): `Σ quantitat × preu de venda − cost amb IVA`
+  (`beneficiLinies`). Preu de venda de cada línia: **el de la compra si en té**; si no, el del
+  producte per a **aquell any** (`Y().pvProd[clauPv(tipus,nom,unitat)]`; a les olives, el
+  `pv` del catàleg, que ja és de cada any). Es posa tocant la columna «Venda» (`editaPvProd`).
+  Els productes s'agrupen per nom normalitzat (`normCerca`), i «Altres» per nom + unitat, i hi
+  entren també les línies del dia a dia amb quantitat.
+- **Comparació setmanal** (des del 2027, `COMP_SET_DES`): fletxa amb % a Recaptació, Despeses,
+  Fp i FpL de cada setmana del Dietari (`compSetHTML`/`obreCompSet`). La setmana equivalent és la
+  del **mateix número** l'any anterior (triat pel Jaume). La numeració segueix la regla de l'app
+  (`primerDillunsAny`, `numSetmana`, `dillunsSetmanaN`): la setmana N és la N-ena que compta a
+  l'any pel dimecres. Coincideix amb l'ISO, que fa servir el dijous, excepte a la setmana pont
+  entre anys. Es va triar així perquè amb l'ISO pur la 1a setmana del 2026 seria la del 29-12-2025,
+  que aquí és del 2025 i no té detall diari.
+- **Setmanes per mes**: el modal de la fletxa del mes (`obreCompMes`) diu quantes setmanes té el
+  mes a cada any i en dona la mitjana per setmana (`setmanesCompMesHTML`). Les setmanes es compten
+  amb `setmanesDelMes`, o sigui la mateixa regla del dimecres i els moviments a mà que fan el total.
+  Despeses c/c no en porta perquè van per mes natural.
 - **Factures**: pagaments múltiples amb forma de pagament i apunt al banc opcional; conversió de
   factura normal a compra.
 - **Seguretat**: auditada i tancada (RLS, bucket per carpeta d'usuari, registres tancats,
