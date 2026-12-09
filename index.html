@@ -2227,12 +2227,38 @@ function bindMes(){
 function vCompres(){
   const tab=ctx.tab||'bacalla'; ctx.tab=tab;
   let h=`<h2>Compres</h2><div class="subtabs">
-    ${COMPRES_TABS.map(([k])=>`<button data-tab="${k}" class="${k===tab?'on':''}">${esc(tabNom(k))}</button>`).join('')}</div>`;
+    ${COMPRES_TABS.map(([k])=>`<button data-tab="${k}" class="${k===tab?'on':''}">${esc(tabNom(k))}</button>`).join('')}</div>
+    <div class="searchbar" id="cmp_cercabar"><input id="cmp_q" type="search" placeholder="Cerca producte o proveïdor…" value="${esc(ctx.cerca||'')}" autocomplete="off"></div>
+    <div class="card muted" id="cmp_cap" style="display:none">Cap resultat per a aquesta cerca.</div>`;
   if(tab==='bacalla')h+=vBacalla();
   else if(tab==='olives')h+=vOlives();
   else if(tab==='conserva')h+=vConserva();
   else h+=vCompra('altres');
   return h;
+}
+/* ---- Buscador de Compres ----
+   Filtra en directe el que hi ha a la pantalla, sense tornar-la a pintar (si no, es perdria el
+   focus i al mòbil es tancaria el teclat). Cada element que es pot filtrar porta `data-cerca`
+   amb el seu text ja normalitzat: sense majúscules ni accents («bacalla» troba «Bacallà»).
+   Els elements amb `data-cerca-res` només surten mentre hi ha text a la cerca. */
+function normCerca(s){return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\s+/g,' ').trim();}
+function provsArticle(key){return [...new Set(compraLines('altres').filter(p=>artKey(p.producte,p.unitat)===key).map(p=>p.prov).filter(Boolean))].join(' ');}
+function aplicaCercaCompres(){
+  const q=normCerca(ctx.cerca), view=$('#view');
+  const filtrables=[...view.querySelectorAll('[data-cerca]')];
+  const barra=$('#cmp_cercabar');
+  if(barra)barra.style.display=filtrables.length?'':'none';   // als Subtotals no hi ha res per filtrar
+  view.querySelectorAll('[data-cerca-res]').forEach(el=>{el.style.display=q?'':'none';});
+  let visibles=0;
+  filtrables.forEach(el=>{const ok=!q||el.dataset.cerca.indexOf(q)>=0;el.style.display=ok?'':'none';if(ok&&!el.closest('[data-cerca-res]'))visibles++;});
+  // una taula que s'ha quedat sense cap fila visible s'amaga sencera
+  view.querySelectorAll('.card').forEach(card=>{
+    if(card.hasAttribute('data-cerca')||card.hasAttribute('data-cerca-res')||card.id==='cmp_cap')return;
+    const fil=card.querySelectorAll('[data-cerca]');
+    if(fil.length)card.style.display=(!q||[...fil].some(f=>f.style.display!=='none'))?'':'none';
+  });
+  const resVisibles=[...view.querySelectorAll('[data-cerca-res] [data-cerca]')].some(f=>f.style.display!=='none');
+  const cap=$('#cmp_cap'); if(cap)cap.style.display=(q&&filtrables.length&&!visibles&&!resVisibles)?'':'none';
 }
 function trimestre(isoStr){return isoStr?Math.floor((parseInt(isoStr.slice(5,7))-1)/3)+1:null;}
 function quatri(iso){return iso?Math.floor((parseInt(iso.slice(5,7))-1)/4):null;}
@@ -2339,7 +2365,7 @@ function vCompra(type){
     items.forEach(it=>{
       if(it.t==='d'){
         const tot=it.ls.reduce((s,l)=>s+l.imp,0);
-        h+=`<div class="card tight">
+        h+=`<div class="card tight" data-cerca="${esc(normCerca(it.ls.map(l=>l.c).join(' ')))}">
           <div class="item clickable" data-diaitem="${it.data}" style="padding:2px 0 6px">
             <div><div class="t">Entrada del dia <span class="chip dietari">del dia a dia</span></div>
               <div class="s">${dataCA(it.data)} · ${it.ls.length} article(s) · no és una factura</div></div>
@@ -2350,7 +2376,7 @@ function vCompra(type){
         return;
       }
       const r=it.r;
-      h+=`<div class="card tight">
+      h+=`<div class="card tight" data-cerca="${esc(normCerca([r.prov,...(r.productes||[]).map(p=>p.producte)].join(' ')))}">
         <div class="item clickable" data-editinv="${type}|${r.id}" style="padding:2px 0 6px">
           <div><div class="t">${r.prov?`<span style="${PLNK}" data-provresum="${esc(r.prov)}">${esc(r.prov)}</span>`:'(sense proveïdor)'}${mix?' <span class="chip pagat">factura</span>':''}</div><div class="s">${(dd=>dd?dataCA(dd):'sense data')(compraData(type,r))}${(np=>np>1?' · '+np+' pagaments':'')(compraPags(type,r).length)} · ${(r.productes||[]).length} producte(s)</div></div>
           <div class="imp num">${eur0(compraTotal(r))}</div></div>
@@ -2377,7 +2403,7 @@ function vCompra(type){
       let gim=0;
       arts.forEach(a=>{gim+=a.imp;
         const font=(a.qFact&&a.qDia)?'les dues':(a.qFact?'factures':'dia a dia');
-        h+=`<tr class="clickable" data-artalt="${esc(a.key)}"><td>${esc(a.nom)}</td><td class="n">${a.q.toLocaleString('ca-ES')} ${esc(a.unitat)}</td><td class="n">${eur0(a.imp)}</td><td class="n">${a.q?(a.imp/a.q).toFixed(2):'—'}</td><td class="muted">${font}</td></tr>`;});
+        h+=`<tr class="clickable" data-artalt="${esc(a.key)}" data-cerca="${esc(normCerca(a.nom+' '+provsArticle(a.key)))}"><td>${esc(a.nom)}</td><td class="n">${a.q.toLocaleString('ca-ES')} ${esc(a.unitat)}</td><td class="n">${eur0(a.imp)}</td><td class="n">${a.q?(a.imp/a.q).toFixed(2):'—'}</td><td class="muted">${font}</td></tr>`;});
       h+=`<tr class="total"><td>Total</td><td></td><td class="n">${eur0(gim)}</td><td colspan="2"></td></tr>`;
       h+='</tbody></table></div></div><div class="muted" style="font-size:.8rem">Junta el que compres per factura i el que apuntes al dia a dia amb quantitat. Cada article se separa per unitat (kg, caixes, unitats…): no es poden sumar entre elles. Els imports són sense IVA. Clica un article per veure'+"'"+'n el detall.</div>';
     }
@@ -2388,7 +2414,7 @@ function vCompra(type){
       h+=`<div class="card tight"><div class="scrollx"><table><thead><tr><th>Producte</th><th class="n">${cfg.qtyLab}</th><th class="n">Import</th><th class="n">€/${cfg.unitLab}</th></tr></thead><tbody>`;
       let gq=0,gim=0;
       names.forEach(nm=>{const ls=compraLines(type).filter(p=>p.producte===nm);const q=ls.reduce((s,p)=>s+p.qty,0),im=ls.reduce((s,p)=>s+p.imp,0);gq+=q;gim+=im;
-        h+=`<tr class="clickable" data-prodresum="${type}|${esc(nm)}"><td>${esc(nm)}</td><td class="n">${q.toLocaleString('ca-ES')}</td><td class="n">${eur0(im)}</td><td class="n">${q?(im/q).toFixed(2):'—'}</td></tr>`;});
+        h+=`<tr class="clickable" data-prodresum="${type}|${esc(nm)}" data-cerca="${esc(normCerca(nm+' '+[...new Set(ls.map(p=>p.prov))].join(' ')))}"><td>${esc(nm)}</td><td class="n">${q.toLocaleString('ca-ES')}</td><td class="n">${eur0(im)}</td><td class="n">${q?(im/q).toFixed(2):'—'}</td></tr>`;});
       h+=`<tr class="total"><td>Total (mitjana ponderada)</td><td class="n">${gq.toLocaleString('ca-ES')}</td><td class="n">${eur0(gim)}</td><td class="n">${gq?(gim/gq).toFixed(2):'—'}</td></tr>`;
       h+='</tbody></table></div></div><div class="muted" style="font-size:.8rem">Clica un producte per veure el detall complet. El €/'+cfg.unitLab+' total és la mitjana ponderada pels '+cfg.qtyLab.toLowerCase()+' (import total ÷ '+cfg.qtyLab.toLowerCase()+' totals).</div>';
     }
@@ -2763,6 +2789,14 @@ function vOlives(){
       llista.map(t=>'· '+esc(t)).join('<br>')+
       '<div style="margin-top:8px"><button class="small" id="olNeteja">Treu les repetides</button></div></div>';
   }
+  /* Resultats del buscador: totes les compres de l'any de l'oliva que busques (només surt amb text) */
+  const totes=olivesNetes().filter(c=>c.set).sort((a,b)=>a.set<b.set?1:-1);
+  if(totes.length){
+    h+='<div class="card tight" data-cerca-res><h3>Compres de l\'any que coincideixen</h3><div class="scrollx"><table><thead><tr><th>Setmana</th><th>Producte</th><th class="n">Quant.</th><th class="n">Cost</th><th class="n">€/kg</th></tr></thead><tbody>'+
+      totes.map(c=>{const p=Y().olivesCat.find(x=>x.id===c.prod)||{nom:'(oliva esborrada)',tipus:''};
+        return `<tr class="clickable" data-ol="${c.id}" data-cerca="${esc(normCerca(p.nom+' '+p.tipus))}"><td>${olSetLabel(c.set)}</td><td>${esc(p.nom)}</td><td class="n">${num(c.quant).toLocaleString('ca-ES')}</td><td class="n">${eur0(num(c.imp))}</td><td class="n">${pkg(c.imp,c.quant)}</td></tr>`;}).join('')+
+      '</tbody></table></div></div>';
+  }
   h+=`<div class="monthbar"><button class="small" data-navsetol="-7">‹</button><span class="m" style="font-size:.85rem;text-transform:none">Setmana ${olSetLabel(set)}</span><button class="small" data-navsetol="7">›</button></div>`;
   h+='<button id="editSet" class="primary" style="width:100%;margin-bottom:12px">Edita compres d\'aquesta setmana</button>';
   const wr=olivesNetes().filter(c=>c.set===set);
@@ -2771,7 +2805,7 @@ function vOlives(){
     let tw=0;
     h+='<div class="card tight"><table><thead><tr><th>Producte</th><th class="n">Quant.</th><th class="n">Cost</th><th class="n">€/kg</th></tr></thead><tbody>';
     cat.forEach(p=>{const c=wr.find(x=>x.prod===p.id);if(!c)return;tw+=num(c.imp);
-      h+=`<tr class="clickable" data-ol="${c.id}"><td><span style="${PLNK}" data-olresum="${p.id}">${esc(p.nom)}</span> <span class="muted">${esc(p.tipus)}</span></td><td class="n">${num(c.quant).toLocaleString('ca-ES')}</td><td class="n">${eur0(num(c.imp))}</td><td class="n">${pkg(c.imp,c.quant)}</td></tr>`;});
+      h+=`<tr class="clickable" data-ol="${c.id}" data-cerca="${esc(normCerca(p.nom+' '+p.tipus))}"><td><span style="${PLNK}" data-olresum="${p.id}">${esc(p.nom)}</span> <span class="muted">${esc(p.tipus)}</span></td><td class="n">${num(c.quant).toLocaleString('ca-ES')}</td><td class="n">${eur0(num(c.imp))}</td><td class="n">${pkg(c.imp,c.quant)}</td></tr>`;});
     h+=`<tr class="total"><td>Total setmana</td><td></td><td class="n">${eur0(tw)}</td><td></td></tr></tbody></table></div>`;
   }
   const mr=olivesNetes().filter(c=>c.set&&olMes(c.set)===mes);
@@ -2782,7 +2816,7 @@ function vOlives(){
     h+='<table><thead><tr><th>Producte</th><th class="n">Quant.</th><th class="n">Cost</th><th class="n">€/kg</th></tr></thead><tbody>';
     cat.forEach(p=>{const recs=mr.filter(x=>x.prod===p.id);if(!recs.length)return;
       const q=recs.reduce((s,x)=>s+num(x.quant),0),im=recs.reduce((s,x)=>s+num(x.imp),0);tmq+=q;tmi+=im;
-      h+=`<tr><td><span style="${PLNK}" data-olresum="${p.id}">${esc(p.nom)}</span></td><td class="n">${q.toLocaleString('ca-ES')}</td><td class="n">${eur0(im)}</td><td class="n">${pkg(im,q)}</td></tr>`;});
+      h+=`<tr data-cerca="${esc(normCerca(p.nom+' '+p.tipus))}"><td><span style="${PLNK}" data-olresum="${p.id}">${esc(p.nom)}</span></td><td class="n">${q.toLocaleString('ca-ES')}</td><td class="n">${eur0(im)}</td><td class="n">${pkg(im,q)}</td></tr>`;});
     h+=`<tr class="total"><td>Total mes</td><td class="n">${tmq.toLocaleString('ca-ES')}</td><td class="n">${eur0(tmi)}</td><td class="n">${pkg(tmi,tmq)}</td></tr></tbody></table>`;
   }
   h+='</div>';
@@ -2809,7 +2843,7 @@ function vOlives(){
     return `<td class="n ${bo?'pos':'neg'}">${eur0(b.ben)}</td><td class="n">${pes!=null?pes.toFixed(1)+' %':'—'}</td>`;
   };
   h+='<div class="card"><h3>Catàleg ('+cat.length+' tipus)</h3><div class="scrollx"><table><thead><tr><th>Nom</th><th>Tipus</th><th>Com es paga</th><th class="n">Venda €/kg</th><th class="n">Benefici</th><th class="n">% del total</th></tr></thead><tbody>'+
-    cat.map(p=>`<tr class="clickable" data-olcat="${p.id}"><td>${esc(p.nom)}</td><td>${esc(p.tipus)}</td><td>${olPagSelectHTML(p)}</td><td class="n">${p.pv!=null&&p.pv!==''?num(p.pv).toFixed(2):'<span class="muted">—</span>'}</td>`+cellBenProd(p)+'</tr>').join('')+
+    cat.map(p=>`<tr class="clickable" data-olcat="${p.id}" data-cerca="${esc(normCerca(p.nom+' '+p.tipus))}"><td>${esc(p.nom)}</td><td>${esc(p.tipus)}</td><td>${olPagSelectHTML(p)}</td><td class="n">${p.pv!=null&&p.pv!==''?num(p.pv).toFixed(2):'<span class="muted">—</span>'}</td>`+cellBenProd(p)+'</tr>').join('')+
     `<tr class="total"><td colspan="4">Benefici de l'any</td><td class="n ${benAny.ben>=0?'pos':'neg'}">${benAny.cost?eur0(benAny.ben):'—'}</td><td class="n">${benAny.cost?'100,0 %':'—'}</td></tr>`+
     '</tbody></table></div>'+
     `<p class="muted" style="margin:8px 2px 0">El benefici de cada oliva és el de tot l'any ${S.activeYear}, i el % és el tros que li toca del benefici total.`+
@@ -2986,8 +3020,12 @@ function formSetmanaOlives(setISO){
   });
 }
 function bindCompres(){
-  document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>go('compres',{tab:b.dataset.tab})));
-  document.querySelectorAll('[data-sub]').forEach(b=>b.addEventListener('click',()=>go('compres',{tab:ctx.tab,sub:b.dataset.sub})));
+  // la cerca es manté en canviar de pestanya: buscar «filet» i passar de Bacallà a Conserva
+  document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>go('compres',{tab:b.dataset.tab,cerca:ctx.cerca})));
+  document.querySelectorAll('[data-sub]').forEach(b=>b.addEventListener('click',()=>go('compres',{tab:ctx.tab,sub:b.dataset.sub,cerca:ctx.cerca})));
+  const cq=$('#cmp_q');
+  if(cq)cq.addEventListener('input',()=>{ctx.cerca=cq.value;aplicaCercaCompres();desaPos();});
+  aplicaCercaCompres();
   document.querySelectorAll('[data-editinv]').forEach(el=>el.addEventListener('click',()=>{const s=el.dataset.editinv,i=s.indexOf('|'),t=s.slice(0,i),id=s.slice(i+1);formCompra(t,Y()[t].find(x=>x.id===id));}));
   bindResumLinks(document);
   document.querySelectorAll('[data-ol]').forEach(el=>el.addEventListener('click',()=>formOlivaCompra(Y().olivesCompres.find(x=>x.id===el.dataset.ol))));
