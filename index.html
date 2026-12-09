@@ -293,8 +293,11 @@ function esBrut(){ try{const v=localStorage.getItem(KEY+'.brut');return !!v&&v==
 /* --- indicador de sincronització --- */
 function syncStatus(estat){ // 'ok' verd, 'pendent' taronja, 'error' vermell, 'offline' gris
   const d=document.getElementById('syncDot'); if(!d)return;
-  d.style.background={ok:'#2F6B4F',pendent:'#B07C2A',error:'#A4393B',offline:'#888'}[estat]||'#888';
-  d.title={ok:'Sincronitzat',pendent:'Desant…',error:'Error de desat: revisa la connexió',offline:'Sense connexió: es desa localment'}[estat]||'';
+  if(conflicte)estat='conflicte';   // mentre no es resolgui, el punt ho ha de dir
+  d.style.background={ok:'#2F6B4F',pendent:'#B07C2A',error:'#A4393B',conflicte:'#A4393B',offline:'#888'}[estat]||'#888';
+  d.title={ok:'Sincronitzat',pendent:'Desant…',error:'Error de desat: revisa la connexió',
+    conflicte:'Un altre aparell ha desat canvis: toca aquí per resoldre-ho',offline:'Sense connexió: es desa localment'}[estat]||'';
+  d.style.cursor=estat==='conflicte'?'pointer':'';
 }
 
 /* --- desat al núvol, amb retard per agrupar canvis --- */
@@ -303,6 +306,20 @@ let saveTimer=null, savePending=false;
    s'arrenca amb la còpia local (o buida) i, sense aquesta pany, el primer desat hauria
    substituït totes les dades del núvol per aquest estat a mitges. */
 let remotLlegit=false;
+/* ---- Dos aparells (mòbil i ordinador) ----
+   Al núvol hi ha UN sol document amb totes les dades, i desar el substitueix sencer. Si l'altre
+   aparell ha desat des de l'última vegada que aquest el va llegir, pujar ara esborraria aquells
+   canvis sense dir res. Per saber-ho es compara el `updated_at` del núvol amb el de l'última
+   lectura o escriptura d'aquest aparell (cacheTs): si no són iguals, algú altre hi ha escrit.
+   Es compara per igualtat, no per «més nou», perquè els rellotges dels aparells poden anar
+   desajustats. En cas de conflicte aquest aparell deixa de desar i pregunta què es fa. */
+let conflicte=false;
+async function tsNuvol(){
+  const {data,error}=await sb.from('app_state').select('updated_at').eq('user_id',sbUser.id).maybeSingle();
+  if(error)throw error;
+  return data?(new Date(data.updated_at).getTime()||0):null;   // null: encara no hi ha res desat
+}
+function mateixaVersio(tsRemot){return Math.abs(tsRemot-cacheTs())<=1;}
 function save(){
   saveCache(); marcaBrut();
   savePending=true; syncStatus('pendent');
@@ -312,8 +329,11 @@ function save(){
 async function pushRemote(){
   if(!sbUser){syncStatus('error');return;}
   if(!remotLlegit){syncStatus(navigator.onLine?'error':'offline');return;}
+  if(conflicte){syncStatus('error');return;}   // no s'escriu res fins que es resolgui
   const ts=Date.now();
   try{
+    const tn=await tsNuvol();
+    if(tn!=null&&!mateixaVersio(tn)){conflicte=true;syncStatus('error');obreConflicte();return;}
     const {error}=await sb.from('app_state').upsert({user_id:sbUser.id,data:S,updated_at:new Date(ts).toISOString()});
     if(error)throw error;
     savePending=false; setCacheTs(ts); netejaBrut(); syncStatus('ok');
@@ -338,8 +358,14 @@ async function load(){
     remotLlegit=true;   // des d'aquí ja sabem què hi ha al núvol i s'hi pot escriure
     if(remot&&remot.data&&remot.data.years){
       const tsRemot=new Date(remot.updated_at).getTime()||0;
-      // guanya la còpia local si hi ha canvis sense pujar (marca «brut») o si és més nova
-      if(cache&&(esBrut()||cacheTs()>tsRemot)){ S=cache; await pushRemote(); }
+      /* Canvis d'aquí sense pujar (marca «brut»): si el núvol encara és el que aquest aparell va
+         llegir, es pugen; si un altre aparell hi ha escrit pel mig, és un conflicte i es pregunta.
+         Sense canvis pendents, mana sempre el núvol. */
+      if(cache&&esBrut()){
+        S=cache;
+        if(mateixaVersio(tsRemot))await pushRemote();
+        else{ conflicte=true; syncStatus('error'); setTimeout(obreConflicte,0); }
+      }
       else { S=remot.data; setCacheTs(tsRemot); netejaBrut(); saveCache(); syncStatus('ok'); }
     } else if(cache){ S=cache; await pushRemote(); } // primera pujada de dades existents
     else { S=estatBuit(); await pushRemote(); }
@@ -348,6 +374,68 @@ async function load(){
     S=cache||estatBuit(); syncStatus('offline');
   }
 }
+
+/* Conflicte entre aparells: primer es baixa una còpia del que hi ha aquí (així no es pot perdre
+   res), i després tries quina versió mana. No es barregen: barrejar a cegues podria duplicar o
+   perdre apunts sense que te n'adonessis. */
+let copiaConflicteFeta=false;
+function obreConflicte(){
+  if(!conflicte)return;
+  if(!copiaConflicteFeta)copiaConflicteFeta=descarregaCopia('aquest-aparell');
+  modal(mTitle('Un altre aparell ha desat canvis')+
+    '<p>Mentre treballaves aquí, l\'altre aparell (el mòbil o l\'ordinador) ha desat canvis al núvol. '+
+    'Per no esborrar-los, <b>aquest aparell ha deixat de desar</b>.</p>'+
+    (copiaConflicteFeta?'<p>Ja t\'he baixat una còpia del que hi ha en aquest aparell (<b>dietari_copia_aquest-aparell_…json</b>): no es perd res.</p>'
+      :'<div class="warn">No s\'ha pogut baixar la còpia d\'aquest aparell. Abans de triar, fes-la a mà des de Més → Còpia de seguretat.</div>')+
+    '<p class="muted">Tria quina versió mana. Si en aquest aparell havies apuntat alguna cosa que no és a l\'altre, carrega la del núvol i torna-la a apuntar (la tens a la còpia).</p>'+
+    '<button class="primary" id="cf_nuvol" style="width:100%">Fes servir la del núvol (recomanat)</button>'+
+    '<button class="danger" id="cf_aqui" style="width:100%;margin-top:8px">Mantén la d\'aquest aparell i esborra els canvis de l\'altre</button>',el=>{
+    el.querySelector('#cf_nuvol').addEventListener('click',async()=>{
+      try{
+        const remot=await loadRemote();
+        if(!remot||!remot.data||!remot.data.years)throw new Error('No hi ha dades al núvol');
+        S=remot.data; migra();
+        setCacheTs(new Date(remot.updated_at).getTime()||0);
+        conflicte=false; savePending=false; copiaConflicteFeta=false;
+        netejaBrut(); saveCache(); syncStatus('ok');
+        tancaModal(); pintaAnys(); render();
+      }catch(e){console.error('No s\'ha pogut carregar el núvol',e);alert('No s\'ha pogut llegir el núvol. Revisa la connexió i torna-ho a provar.');}
+    });
+    el.querySelector('#cf_aqui').addEventListener('click',async()=>{
+      if(!confirm('Els canvis que l\'altre aparell ha desat es perdran del núvol.\n\nSegur que vols mantenir la versió d\'aquest aparell?'))return;
+      try{
+        const tn=await tsNuvol();
+        if(tn!=null)setCacheTs(tn);     // ara la base és el que hi ha al núvol: ja es pot sobreescriure
+        conflicte=false; copiaConflicteFeta=false; savePending=true;
+        tancaModal();
+        await pushRemote();
+      }catch(e){console.error('No s\'ha pogut desar',e);alert('No s\'ha pogut desar al núvol. Revisa la connexió i torna-ho a provar.');}
+    });
+  });
+}
+/* En tornar a l'app, si l'altre aparell ha desat i aquí no hi ha res pendent, es carrega la
+   versió nova. Així el conflicte quasi no surt mai. No es fa si hi ha un formulari obert o
+   camps a mig escriure: es perdria el que estàs escrivint. */
+function hiHaCampsAMigEscriure(){
+  return [...document.querySelectorAll('#view input, #view textarea')].some(x=>
+    (x.type==='checkbox'||x.type==='radio')?x.checked!==x.defaultChecked:x.value!==x.defaultValue);
+}
+async function refrescaDelNuvol(){
+  if(!sb||!sbUser||!remotLlegit||conflicte||savePending||esBrut())return;
+  if($('#modalRoot').innerHTML||hiHaCampsAMigEscriure())return;
+  try{
+    const tn=await tsNuvol();
+    if(tn==null||mateixaVersio(tn))return;
+    const remot=await loadRemote();
+    if(!remot||!remot.data||!remot.data.years)return;
+    if(savePending||esBrut()||$('#modalRoot').innerHTML)return;   // mentrestant has tocat alguna cosa
+    S=remot.data; migra();
+    setCacheTs(new Date(remot.updated_at).getTime()||0); saveCache(); syncStatus('ok');
+    pintaAnys(); render();
+  }catch(e){console.error('No s\'ha pogut refrescar del núvol',e);}
+}
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible')refrescaDelNuvol(); });
+document.getElementById('syncDot').addEventListener('click',()=>{ if(conflicte)obreConflicte(); });
 
 /* ================= AUTENTICACIÓ ================= */
 function showLogin(mostra){ document.getElementById('loginScreen').style.display=mostra?'block':'none'; }
