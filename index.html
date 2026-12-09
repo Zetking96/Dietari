@@ -273,7 +273,7 @@ const MESOS=['gener','febrer','març','abril','maig','juny','juliol','agost','se
 const DIES=['Dl','Dt','Dc','Dj','Dv','Ds'];
 let S=null;
 
-function anyBuit(){return {dies:{},tanc:{},cc:[],factures:[],bacalla:[],olivesCat:[],olivesCompres:[],conserva:[],altres:[],comTpvMes:{},caixaMes:{},caixaSet:{},setmMes:{},factorConserva:1.114};}
+function anyBuit(){return {dies:{},tanc:{},cc:[],factures:[],bacalla:[],olivesCat:[],olivesCompres:[],conserva:[],altres:[],comTpvMes:{},caixaMes:{},caixaSet:{},setmMes:{},pvProd:{},factorConserva:1.114};}
 function estatBuit(){const y=String(new Date().getFullYear()); const s={activeYear:y,years:{}}; s.years[y]=anyBuit(); return s;}
 
 /* --- memòria cau local (per treballar sense connexió) --- */
@@ -1133,7 +1133,7 @@ function render(opts){
   const fab=$('#fab');
   /* Als anys històrics (2020–2025) les xifres venen de la constant HISTORIC i res del que
      s'apunti a Banc, Factures o Compres compta a cap total: millor no deixar-ho apuntar. */
-  const potAfegir=!esHistoric()&&(['cc','factures'].includes(vista)||(vista==='compres'&&ctx.sub!=='inventari'));
+  const potAfegir=!esHistoric()&&(['cc','factures'].includes(vista)||(vista==='compres'&&ctx.sub!=='inventari'&&ctx.tab!=='productes'));
   fab.style.display=potAfegir?'block':'none';
   $('#calcBtn').style.display='block';   // la calculadora és a totes les pestanyes
   $('#view').innerHTML=VISTES[vista]();
@@ -2227,14 +2227,85 @@ function bindMes(){
 function vCompres(){
   const tab=ctx.tab||'bacalla'; ctx.tab=tab;
   let h=`<h2>Compres</h2><div class="subtabs">
-    ${COMPRES_TABS.map(([k])=>`<button data-tab="${k}" class="${k===tab?'on':''}">${esc(tabNom(k))}</button>`).join('')}</div>
+    ${COMPRES_TABS.map(([k])=>`<button data-tab="${k}" class="${k===tab?'on':''}">${esc(tabNom(k))}</button>`).join('')}<button data-tab="productes" class="${tab==='productes'?'on':''}">Productes</button></div>
     <div class="searchbar" id="cmp_cercabar"><input id="cmp_q" type="search" placeholder="Cerca producte o proveïdor…" value="${esc(ctx.cerca||'')}" autocomplete="off"></div>
     <div class="card muted" id="cmp_cap" style="display:none">Cap resultat per a aquesta cerca.</div>`;
   if(tab==='bacalla')h+=vBacalla();
   else if(tab==='olives')h+=vOlives();
   else if(tab==='conserva')h+=vConserva();
+  else if(tab==='productes')h+=vProductes();
   else h+=vCompra('altres');
   return h;
+}
+/* ===== Resum de tots els productes comprats (pestanya «Productes») =====
+   Benefici = Σ quantitat × preu de venda − cost AMB IVA (la mateixa fórmula que els Subtotals i les
+   Olives). Preu de venda de cada línia: el de la compra si en té; si no, el del producte per a
+   aquest any (`Y().pvProd`; a les olives, el del catàleg, que també és de cada any). */
+const PROD_GRUPS=[['bacalla','kg'],['olives','kg'],['conserva','u.'],['altres','']];
+function clauPv(type,nom,unitat){return type+'|'+normCerca(nom)+(type==='altres'?'|'+normCerca(unitat):'');}
+function pvProdDe(clau){const m=Y().pvProd||{};return m[clau]!=null&&m[clau]!==''?num(m[clau]):null;}
+/* Productes d'un grup, amb les seves línies ja amb el preu de venda que els toca */
+function productesGrup(type){
+  const g={};
+  const posa=(clau,nom,unitat,linia,prov,extra)=>{
+    const p=g[clau]=g[clau]||Object.assign({clau,nom,unitat,ls:[],provs:new Set()},extra||{});
+    p.ls.push(linia); if(prov)p.provs.add(prov);
+  };
+  if(type==='olives'){
+    olivesNetes().forEach(c=>{const cat=(Y().olivesCat||[]).find(x=>x.id===c.prod);if(!cat)return;
+      posa('olives|'+cat.id,cat.nom,'kg',{qty:num(c.quant),imp:num(c.imp),iva:0,pv:olPv(c)},'',{olId:cat.id,pvBase:olPvCat(cat.id)});});
+  }else{
+    compraLines(type).forEach(l=>{if(!l.producte)return;const k=clauPv(type,l.producte,l.unitat);
+      posa(k,l.producte,type==='altres'?l.unitat:'',{qty:l.qty,imp:l.imp,iva:l.iva,pv:(l.pv!=null&&l.pv!=='')?num(l.pv):pvProdDe(k),propi:l.pv!=null&&l.pv!==''},l.prov,{pvBase:pvProdDe(k)});});
+    // a «Altres» també hi ha el que s'apunta al dia a dia amb quantitat
+    if(type==='altres')invLinies().forEach(l=>{const k=clauPv(type,l.c,l.unitat);
+      posa(k,l.c,l.unitat,{qty:l.quant,imp:l.imp,iva:0,pv:pvProdDe(k)},'',{pvBase:pvProdDe(k),artKey:artKey(l.c,l.unitat)});});
+  }
+  return Object.values(g).sort((a,b)=>a.nom.localeCompare(b.nom,'ca'));
+}
+function costAmbIva(ls){return r2(ls.reduce((s,l)=>s+num(l.imp)*(1+num(l.iva)/100),0));}
+function vProductes(){
+  let h='<p class="muted" style="margin:0 0 8px">Tot el que has comprat aquest any, producte a producte. Toca el preu de venda per posar-lo o canviar-lo: el benefici es calcula sol. Si una compra ja porta el seu preu, mana el d\'aquella compra.</p>';
+  const totAny=[];
+  PROD_GRUPS.forEach(([type,u])=>{
+    const ps=productesGrup(type);
+    if(!ps.length)return;
+    const totsLs=ps.flatMap(p=>p.ls); totAny.push(...totsLs);
+    const bG=beneficiLinies(totsLs), cG=costAmbIva(totsLs), qG=totsLs.reduce((s,l)=>s+num(l.qty),0);
+    h+=`<div class="card tight"><h3>${esc(tabNom(type))}</h3><div class="scrollx"><table><thead><tr><th>Producte</th><th class="n">Quantitat</th><th class="n">Cost<div class="muted" style="font-weight:400;font-size:.62rem">amb IVA</div></th><th class="n">Preu mitjà</th><th class="n">Venda</th><th class="n">Benefici</th><th class="n">%</th></tr></thead><tbody>`;
+    ps.forEach(p=>{
+      const q=p.ls.reduce((s,l)=>s+num(l.qty),0), c=costAmbIva(p.ls), b=beneficiLinies(p.ls);
+      const un=p.unitat||u, totsPropi=p.ls.every(l=>l.propi);
+      const enllac=type==='olives'?`data-olresum="${p.olId}"`:type==='altres'?`data-artalt="${esc(p.artKey||artKey(p.nom,p.unitat))}"`:`data-prodresum="${type}|${esc(p.nom)}"`;
+      const pvTxt=p.pvBase!=null?eur(p.pvBase):(totsPropi?'<span class="muted">de cada compra</span>':'<span class="muted">posa preu</span>');
+      h+=`<tr data-cerca="${esc(normCerca(p.nom+' '+[...p.provs].join(' ')))}"><td><span style="${PLNK}" ${enllac}>${esc(p.nom)}</span></td>`+
+        `<td class="n">${q.toLocaleString('ca-ES')} ${esc(un)}</td><td class="n">${eur0(c)}</td><td class="n">${q?eur(r2(c/q))+'/'+esc(un||'u.'):'—'}</td>`+
+        `<td class="n"><span style="${PLNK}" data-pvprod="${esc(p.clau)}" data-pvtype="${type}" data-pvnom="${esc(p.nom)}" data-pvun="${esc(un)}">${pvTxt}</span></td>`+
+        benCells(b)+'</tr>';
+    });
+    const mateixaUnitat=new Set(ps.map(p=>p.unitat||u)).size===1;
+    h+=`<tr class="total"><td>Total</td><td class="n">${mateixaUnitat?qG.toLocaleString('ca-ES')+' '+esc(ps[0].unitat||u):''}</td><td class="n">${eur0(cG)}</td><td class="n">${mateixaUnitat&&qG?eur(r2(cG/qG))+'/'+esc(ps[0].unitat||u||'u.'):''}</td><td></td>`+benCells(bG)+'</tr>';
+    h+='</tbody></table></div>'+(bG.sensePv?`<p class="muted" style="margin:6px 2px 0">${benNota(bG).trim()}</p>`:'')+'</div>';
+  });
+  if(!totAny.length)return h+'<div class="card muted">Encara no hi ha compres aquest any.</div>';
+  const bA=beneficiLinies(totAny);
+  h+=`<div class="card"><h3>Totes les compres de l'any</h3>`+kpiGrid([['Cost amb IVA',eur0(costAmbIva(totAny))],['Venda prevista',eur0(bA.venda)],['Benefici',eur0(bA.ben)],['% benefici',bA.pct!=null?bA.pct.toFixed(1)+' %':'—']])+
+    `<p class="muted" style="margin:8px 2px 0">Benefici = quantitat × preu de venda − cost amb IVA (amb recàrrec d'equivalència l'IVA no es recupera). És el que trauries si ho venguessis tot al preu apuntat.${benNota(bA)}</p></div>`;
+  return h;
+}
+/* Posa o canvia el preu de venda d'un producte per a l'any obert */
+function editaPvProd(type,clau,nom,unitat){
+  const olId=type==='olives'?clau.split('|')[1]:null;
+  const cat=olId?(Y().olivesCat||[]).find(x=>x.id===olId):null;
+  const actual=cat?olPvCat(olId):pvProdDe(clau);
+  const v=prompt('Preu de venda de «'+nom+'» ('+'€/'+(unitat||'unitat')+') per al '+S.activeYear+'.\n\n'+
+    'Les compres que ja porten el seu propi preu el mantenen. Deixa-ho buit per treure\'l.',actual!=null?String(actual).replace('.',','):'');
+  if(v===null)return;
+  const n=numOrNull(v);
+  if(n!=null&&n<0){alert('El preu no pot ser negatiu.');return;}
+  if(cat)cat.pv=n;
+  else{ if(!Y().pvProd)Y().pvProd={}; if(n==null)delete Y().pvProd[clau]; else Y().pvProd[clau]=n; }
+  save(); render();
 }
 /* ---- Buscador de Compres ----
    Filtra en directe el que hi ha a la pantalla, sense tornar-la a pintar (si no, es perdria el
@@ -3023,6 +3094,8 @@ function bindCompres(){
   // la cerca es manté en canviar de pestanya: buscar «filet» i passar de Bacallà a Conserva
   document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>go('compres',{tab:b.dataset.tab,cerca:ctx.cerca})));
   document.querySelectorAll('[data-sub]').forEach(b=>b.addEventListener('click',()=>go('compres',{tab:ctx.tab,sub:b.dataset.sub,cerca:ctx.cerca})));
+  document.querySelectorAll('[data-pvprod]').forEach(el=>el.addEventListener('click',e=>{
+    e.stopPropagation(); editaPvProd(el.dataset.pvtype,el.dataset.pvprod,el.dataset.pvnom,el.dataset.pvun);}));
   const cq=$('#cmp_q');
   if(cq)cq.addEventListener('input',()=>{ctx.cerca=cq.value;aplicaCercaCompres();desaPos();});
   aplicaCercaCompres();
