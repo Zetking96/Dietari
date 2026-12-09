@@ -1983,6 +1983,14 @@ function bindPdfFormat(el,f0){
     }
   };
 }
+/* Opcions d'un desplegable que sempre inclouen el valor que ja té el registre. Si no hi era (p. ex.
+   la categoria «Despeses cc» de les factures importades de l'Excel), el desplegable triava la
+   primera opció i en desar la factura canviava de categoria o de concepte sense que te n'adonessis. */
+function optsAmbActual(llista,actual){
+  const v=String(actual??'');
+  const totes=(v&&llista.indexOf(v)<0)?[...llista,v]:llista;
+  return totes.map(c=>`<option value="${esc(c)}" ${c===v?'selected':''}>${esc(c)}${c===v&&llista.indexOf(v)<0?' (el que tenia)':''}</option>`).join('');
+}
 function formFactura(f){
   const nou=!f;
   const numSeg=Y().factures.reduce((m,x)=>Math.max(m,num(x.num)),0)+1;
@@ -1993,11 +2001,11 @@ function formFactura(f){
     <datalist id="dl_provs">${dlOpts(provList())}</datalist>
     <div class="row2">
       <div><label>Import total</label><input id="x_imp" class="num" inputmode="decimal" value="${f.imp??''}"></div>
-      <div><label>Concepte</label><select id="x_conc">${F_CONCEPTES.map(c=>`<option ${c===f.concepte?'selected':''}>${c}</option>`).join('')}</select></div>
+      <div><label>Concepte</label><select id="x_conc">${optsAmbActual(F_CONCEPTES,f.concepte)}</select></div>
     </div>
     <div class="row2">
-      <div><label>Categoria</label><select id="x_cat">${F_CATS.map(c=>`<option ${c===f.categoria?'selected':''}>${c}</option>`).join('')}</select></div>
-      <div><label>Mode de pagament</label><select id="x_mode">${F_MODES.map(c=>`<option ${c===f.mode?'selected':''}>${c}</option>`).join('')}</select></div>
+      <div><label>Categoria</label><select id="x_cat">${optsAmbActual(F_CATS,f.categoria)}</select></div>
+      <div><label>Mode de pagament</label><select id="x_mode">${optsAmbActual(F_MODES,f.mode)}</select></div>
     </div>
     ${paysSectionHTML(factPags(f).map(p=>({...p})))}
     ${pdfFormatHTML(f)}
