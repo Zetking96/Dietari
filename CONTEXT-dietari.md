@@ -176,6 +176,12 @@ La destinació per defecte de cada oliva també es canvia directament des de la 
 paga» del catàleg (`olPagSelectHTML`, `[data-olpag]`), sense obrir la fitxa; tant la fitxa com el
 desplegable fan servir `ofereixPagACompres()` per oferir aplicar-ho a les compres ja fetes.
 Regla del Jaume (desembre 2026): **només Kalamata i Morada van «en factura»; la resta, a Fp.**
+**Excepció que no s'ha de «corregir»:** les compres d'olives de gener a juny del 2026 (76 compres,
+11.459,96 €) són «en factura» encara que no siguin Kalamata ni Morada. Venen de la importació de
+l'Excel, i el seu cost ja és dins de les línies de Fp importades (el Jaume ho va confirmar; el Fp
+quadra exacte amb l'Excel). Passar-les a Fp les comptaria dues vegades. La Perla del 6-04
+(1.112,89 €) a més té la factura #38 de Jarque. El proveïdor de Kalamata i Morada és A92: les
+seves factures quadren exactes amb aquestes dues olives cada mes.
 
 **`migraOlivesFactura()`** passa a *en factura* tot el que quedi com a `'fpl'`, a cada arrencada i
 sense bandera: `'fpl'` ja no es pot triar, així que tot el que n'aparegui és d'abans (una còpia
