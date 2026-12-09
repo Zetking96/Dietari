@@ -577,6 +577,27 @@ function setmanesDelMes(any,mes){
   return setmanes;
 }
 function mesDeSetmana(satIso){return mesSetmanaEf(setmanaDe(satIso)[0]);}
+/* Any on compta un dia: el de la SEVA SETMANA (mana el dimecres), no el de la data. L'1 i el 2 de
+   gener del 2027 són de la setmana del 28 de desembre i compten al desembre del 2026: s'han
+   d'apuntar al llibre del 2026. Apuntats al del 2027 no sortirien a cap total. */
+function anyDeData(ds){return dimecresDe(setmanaDe(ds)[0]).slice(0,4);}
+function dataEsDelLlibre(ds){return !!ds&&anyDeData(ds)===S.activeYear;}
+function avisAnyLlibre(ds){
+  const a=anyDeData(ds);
+  return a===ds.slice(0,4)
+    ?'Aquesta data és de l\'any '+a+', i ara tens obert el '+S.activeYear+'. Canvia l\'any a dalt.'
+    :'El '+dataCAL(ds)+' és de la setmana que comença el '+dataCAL(setmanaDe(ds)[0])+', que compta a l\'any '+a+'. Canvia a l\'any '+a+' a dalt per apuntar-lo.';
+}
+/* Dates d'un pagament (factura o compra) que no compten al llibre obert: es desen, però no sumen
+   a cap total de cap any. Es pregunta abans. */
+function confirmaDatesAny(dates,que){
+  const fora=[...new Set((dates||[]).filter(d=>d&&!dataEsDelLlibre(d)))].sort();
+  if(!fora.length)return true;
+  const a=anyDeData(fora[0]);
+  return confirm(que+' del '+fora.map(dataCAL).join(', ')+' compta a l\'any '+a+'.\n\n'+
+    'Des del llibre del '+S.activeYear+' no sumarà a cap total (ni del '+S.activeYear+' ni del '+a+'). '+
+    'Si ha de comptar, apunta-ho al llibre del '+a+'.\n\nVols desar-ho igualment?');
+}
 function dia(isoStr){return Y().dies[isoStr]||null;}
 /* Fins al 21-07-2026 el dietari és una còpia informativa de l'Excel: els vincles entre pestanyes
    (factures pagades → dietari, ingressos TPV del banc → TPV net) només funcionen a partir d'aquesta data */
@@ -1191,13 +1212,13 @@ function bindAvui(){
   recalc();
   $('#f_data').addEventListener('change',()=>{
     const ds=$('#f_data').value; if(!ds)return;
-    if(ds.slice(0,4)!==S.activeYear){alert('Aquesta data no és de l\'any actiu ('+S.activeYear+'). Canvia l\'any a dalt si cal.');}
+    if(!dataEsDelLlibre(ds)){alert(avisAnyLlibre(ds));}
     go('avui',{data:ds});
   });
   $('#desaDia').addEventListener('click',()=>{
     const ds=$('#f_data').value;
     if(!ds){alert('Falta la data.');return;}
-    if(ds.slice(0,4)!==S.activeYear){alert('La data ha de ser de l\'any actiu ('+S.activeYear+').');return;}
+    if(!dataEsDelLlibre(ds)){alert(avisAnyLlibre(ds));return;}
     syncLines();
     const netLines=arr=>arr.map(l=>({imp:numOrNull(l.imp),c:(l.c||'').trim(),rec:!!l.rec,quant:numOrNull(l.quant),unitat:(l.unitat||'').trim()}))
       .filter(l=>l.imp!=null||l.c||l.quant!=null||l.unitat).map(l=>({imp:l.imp==null?0:l.imp,c:l.c,rec:l.rec,quant:l.quant,unitat:l.unitat}));
@@ -1874,6 +1895,10 @@ function formCC(m){
         recDia:!!m.recDia,tpvData:catId===tpvId?(el.querySelector('#c_tpvdata').value||''):'',
         srcFact:m.srcFact,srcPag:m.srcPag,   // manté el vincle amb el pagament que el va crear
         obs:el.querySelector('#c_obs').value.trim()};
+      /* Un moviment que compta a un altre any no surt a cap mes d'aquest llibre ni de l'altre */
+      const anyMov=ccAnyMesDe(obj).any;
+      if(anyMov!==S.activeYear&&!confirm('Aquest moviment compta a l\'any '+anyMov+' i ara tens obert el '+S.activeYear+'.\n\n'+
+        'Desat aquí no sortirà a cap mes ni sumarà a cap total. Si ha de comptar, apunta\'l al llibre del '+anyMov+'.\n\nVols desar-lo igualment?'))return;
       if(m.id){const i=Y().cc.findIndex(x=>x.id===m.id);Y().cc[i]=obj;}else Y().cc.push(obj);
       // va al mes on el moviment compta de debò, que amb el TPV pot no ser el de la data del banc
       save();tancaModal();go('cc',{mes:ccAnyMesDe(obj).mes});
@@ -2035,6 +2060,7 @@ function formFactura(f){
       const deixa=()=>{bt.disabled=false;bt.textContent=etiq;};
       const pagaments=readPagaments();
       if(pagaments.some(p=>num(p.imp)&&!p.data)){deixa();alert('Hi ha un pagament amb import però sense data.');return;}
+      if(!confirmaDatesAny(pagaments.map(p=>p.data),'El pagament')){deixa();return;}
       /* Es parteix de la factura que hi havia i només s'hi canvien els camps del formulari: així
          no es perd res que el formulari no ensenyi (auto, srcType, srcId...). Abans es muntava
          l'objecte de zero i desar la factura d'una compra la desvinculava: en tornar a desar la
@@ -2558,6 +2584,7 @@ function formCompra(type,r){
       const productes=readProds().filter(p=>p.producte||p.qty!=null||p.imp!=null||p.pv!=null||p.iva!=null||p.unitat);
       const pagaments=readPagaments();
       if(pagaments.some(p=>num(p.imp)&&!p.data)){deixa();alert('Hi ha un pagament amb import però sense data.');return;}
+      if(!confirmaDatesAny(pagaments.map(p=>p.data),'El pagament')){deixa();return;}
       const numFact=numOrNull(el.querySelector('#cp_num').value);
       if(numFact!=null){ // avisa si el número ja el fa servir una altra factura
         const dup=Y().factures.find(x=>num(x.num)===numFact&&!(x.auto&&x.srcType===type&&x.srcId===r.id));
@@ -2800,6 +2827,8 @@ function formOlivaCompra(c){
       const obj={id:c.id||uid(),prod:el.querySelector('#oc_prod').value,set:mondayISO(parseISO(setv)),
         quant:numOrNull(el.querySelector('#oc_quant').value),imp:numOrNull(el.querySelector('#oc_imp').value),
         pv:numOrNull(el.querySelector('#oc_pv').value),bloc:c.bloc||''};
+      if(!dataEsDelLlibre(obj.set)&&!confirm('La setmana del '+dataCAL(obj.set)+' compta a l\'any '+anyDeData(obj.set)+'.\n\n'+
+        'Desada al llibre del '+S.activeYear+' no sortirà a cap mes. Vols desar-la igualment?'))return;
       /* Canviar el producte o la setmana no pot deixar dos registres de la mateixa oliva la mateixa
          setmana: era així com apareixien els duplicats que feien comptar Fp i FpL el doble. */
       const xoc=Y().olivesCompres.find(x=>x.id!==obj.id&&x.set===obj.set&&x.prod===obj.prod);
