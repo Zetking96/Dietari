@@ -2541,14 +2541,19 @@ function formCompra(type,r){
     recalc();
     const readPagaments=bindPaysSection(el,()=>compraTotal(compraForm()));
     const aplicaPdf=bindPdfFormat(el,fLig);
-    el.querySelector('#cp_desa').addEventListener('click',async()=>{
+    el.querySelector('#cp_desa').addEventListener('click',async(ev)=>{
+      /* Igual que a Factures: hi ha una pujada de fitxer al mig, i sense bloquejar el botó dos tocs
+         creaven dues compres amb dues factures (la despesa comptava doble). */
+      const bt=ev.currentTarget; if(bt.disabled)return;
+      bt.disabled=true; const etiq=bt.textContent; bt.textContent='Desant…';
+      const deixa=()=>{bt.disabled=false;bt.textContent=etiq;};
       const productes=readProds().filter(p=>p.producte||p.qty!=null||p.imp!=null||p.pv!=null||p.iva!=null||p.unitat);
       const pagaments=readPagaments();
-      if(pagaments.some(p=>num(p.imp)&&!p.data)){alert('Hi ha un pagament amb import però sense data.');return;}
+      if(pagaments.some(p=>num(p.imp)&&!p.data)){deixa();alert('Hi ha un pagament amb import però sense data.');return;}
       const numFact=numOrNull(el.querySelector('#cp_num').value);
       if(numFact!=null){ // avisa si el número ja el fa servir una altra factura
         const dup=Y().factures.find(x=>num(x.num)===numFact&&!(x.auto&&x.srcType===type&&x.srcId===r.id));
-        if(dup&&!confirm('Ja hi ha una altra factura amb el número '+numFact+(dup.empresa?' ('+dup.empresa+')':'')+'.\n\nVols desar-la igualment amb aquest número?'))return;
+        if(dup&&!confirm('Ja hi ha una altra factura amb el número '+numFact+(dup.empresa?' ('+dup.empresa+')':'')+'.\n\nVols desar-la igualment amb aquest número?')){deixa();return;}
       }
       // la data de la compra és la del primer pagament (no hi ha cap altra data)
       const dataPag=(primerPagament(pagaments)||{}).data||'';
@@ -2557,7 +2562,10 @@ function formCompra(type,r){
       const noms=productes.map(p=>p.producte).filter(Boolean);
       syncFacturaSrc(type,obj.id,{imp:compraTotal(obj),dataISO:dataPag,categoria:obj.diaCat,empresa:obj.prov,concepte:cfg.concepte+(noms.length?' · '+noms.join(', '):'')});
       const fNou=Y().factures.find(x=>x.auto&&x.srcType===type&&x.srcId===obj.id);
-      if(fNou){if(numFact!=null)fNou.num=numFact;aplicaPagaments(fNou,pagaments);await aplicaPdf(fNou);sincronitzaApuntsBanc(fNou);}
+      if(fNou){if(numFact!=null)fNou.num=numFact;aplicaPagaments(fNou,pagaments);
+        // si la pujada peta, la compra ja és a les dades: es desa igualment, només sense el fitxer
+        try{ await aplicaPdf(fNou); }catch(e){ alert('La compra s\'ha desat, però el fitxer NO s\'ha pujat. Torna-ho a provar obrint-la de nou.'); }
+        sincronitzaApuntsBanc(fNou);}
       save();tancaModal();render();
     });
     const del=el.querySelector('#cp_del');
