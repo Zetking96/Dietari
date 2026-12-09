@@ -978,6 +978,59 @@ function obreCompMes(mes,camp){
     : (puja?'Aquest mes has recaptat '+q+' més que fa un any.':'Aquest mes has recaptat '+q+' menys que fa un any.'))+'</p>';
   modal(mTitle(nom+' · '+MESOS[mes]+' '+S.activeYear+' vs '+c.anyAnt)+h);
 }
+/* ---- Comparació setmana a setmana (des del 2027) ----
+   La setmana «equivalent» és la que té el MATEIX NÚMERO l'any anterior. Les setmanes es numeren
+   amb la regla de l'app (la setmana és de l'any del seu dimecres): la 1a és la primera que compta
+   a l'any. És el número ISO, que fa servir el dijous, excepte a la setmana que fa de pont entre
+   dos anys. Amb l'ISO pur, la 1a del 2026 seria la del 29-12-2025, que aquí és del 2025 i no té
+   detall diari. Els anys 2020–2025 només tenen totals mensuals: per això comença el 2027. */
+const COMP_SET_DES=2027;
+function primerDillunsAny(any){
+  const d=new Date(parseInt(any),0,1,12);
+  while(d.getDay()!==3)d.setDate(d.getDate()+1);    // primer dimecres de l'any
+  d.setDate(d.getDate()-2); return iso(d);
+}
+function numSetmana(monIso){
+  const a=anyDeData(monIso);
+  return Math.round((new Date(monIso+'T12:00')-new Date(primerDillunsAny(a)+'T12:00'))/(7*864e5))+1;
+}
+function dillunsSetmanaN(any,n){
+  const d=new Date(primerDillunsAny(any)+'T12:00'); d.setDate(d.getDate()+7*(n-1));
+  const m=iso(d); return anyDeData(m)===String(any)?m:null;   // la 53a no sempre existeix
+}
+function valSetmanaAny(monIso,camp){
+  const any=anyDeData(monIso);
+  if(HISTORIC[any]||!S.years||!S.years[any])return null;
+  const prev=S.activeYear;
+  try{ S.activeYear=any; return totalsRang(setmanaDe(monIso))[camp]; }
+  finally{ S.activeYear=prev; }
+}
+function compSet(monIso,camp){
+  const any=anyDeData(monIso);
+  if(parseInt(any)<COMP_SET_DES)return null;
+  const n=numSetmana(monIso), anyAnt=String(parseInt(any)-1), monAnt=dillunsSetmanaN(anyAnt,n);
+  if(!monAnt)return null;
+  const ant=valSetmanaAny(monAnt,camp); if(ant==null||!ant)return null;
+  const act=valSetmanaAny(monIso,camp); if(act==null||!act)return null;
+  return {n,mon:monIso,monAnt,anyAnt,ant,act,dif:r2(act-ant),pct:100*(act-ant)/ant,camp};
+}
+function compSetHTML(monIso,camp){
+  const c=compSet(monIso,camp); if(!c)return '';
+  const puja=c.dif>=0, bo=CAMP_COST[camp]?!puja:puja;
+  return `<div class="comprec ${bo?'pos':'neg'}" data-compset="${monIso}|${camp}" title="Compara amb la setmana ${c.n} de ${c.anyAnt}">${puja?'▲':'▼'} ${Math.abs(c.pct).toFixed(1)} %</div>`;
+}
+function obreCompSet(monIso,camp){
+  const c=compSet(monIso,camp); if(!c)return;
+  const puja=c.dif>=0, bo=CAMP_COST[camp]?!puja:puja, nom=CAMP_NOM[camp]||camp;
+  const rang=m=>{const w=setmanaDe(m);return dataCA(w[0])+' – '+dataCA(w[5]);};
+  let h='<div class="scrollx"><table><thead><tr><th>Setmana</th><th class="n">'+nom+'</th></tr></thead><tbody>';
+  h+=`<tr><td>Setmana ${c.n} de ${anyDeData(monIso)} <span class="muted">(${rang(monIso)})</span></td><td class="n">${eur0(c.act)}</td></tr>`;
+  h+=`<tr><td>Setmana ${c.n} de ${c.anyAnt} <span class="muted">(${rang(c.monAnt)})</span></td><td class="n">${eur0(c.ant)}</td></tr>`;
+  h+=`<tr class="total"><td>${puja?'Augment':'Disminució'}</td><td class="n ${bo?'pos':'neg'}"><b>${puja?'+':'−'}${eur0(Math.abs(c.dif))} (${puja?'+':'−'}${Math.abs(c.pct).toFixed(1)} %)</b></td></tr>`;
+  h+='</tbody></table></div>';
+  h+='<p class="muted">Es compara amb la setmana del mateix número de l\'any anterior (dilluns a dissabte). Compte amb les festes que canvien de setmana cada any, com Setmana Santa.</p>';
+  modal(mTitle(nom+' · setmana '+c.n+' · '+anyDeData(monIso)+' vs '+c.anyAnt)+h);
+}
 /* ---- Acumulats d'un any sencer o d'un tros d'any, per comparar-los entre anys ----
    «desp» ja porta les despeses de compte corrent i «fp» ja porta FpL: són les mateixes
    agrupacions que fa servir la taula del resum anual, perquè les xifres quadrin. */
@@ -1537,7 +1590,7 @@ function vDietari(){
         <td class="n"><b>${(d||factDia(ds).length)?eur0(recDia(d,ds)):''}</b></td></tr>`;
     });
     const outSet=caixaSetSortides(w[0]);
-    h+=`<tr class="total"><td style="white-space:nowrap">${rangCurt(w[0],sat)}</td><td class="n clickable" data-wk="${w[0]}|ef">${eur0(r2(t.ef-outSet))}${outSet?`<div class="muted" style="font-size:.7rem;font-weight:400">de ${eur0(t.ef)}</div>`:''}</td><td class="n clickable" data-wk="${w[0]}|tpv">${eur0(t.tpv)}</td><td class="n clickable" data-wk="${w[0]}|desp">${eur0(t.desp)}</td><td class="n clickable" data-wk="${w[0]}|fp">${eur0(t.fp)}</td><td class="n clickable" data-wk="${w[0]}|fpl">${eur0(t.fpl)}</td><td class="n clickable" data-wk="${w[0]}|rec"><b>${eur0(t.rec)}</b></td></tr>`;
+    h+=`<tr class="total"><td style="white-space:nowrap">${rangCurt(w[0],sat)}</td><td class="n clickable" data-wk="${w[0]}|ef">${eur0(r2(t.ef-outSet))}${outSet?`<div class="muted" style="font-size:.7rem;font-weight:400">de ${eur0(t.ef)}</div>`:''}</td><td class="n clickable" data-wk="${w[0]}|tpv">${eur0(t.tpv)}</td><td class="n clickable" data-wk="${w[0]}|desp">${eur0(t.desp)}${compSetHTML(w[0],'desp')}</td><td class="n clickable" data-wk="${w[0]}|fp">${eur0(t.fp)}${compSetHTML(w[0],'fp')}</td><td class="n clickable" data-wk="${w[0]}|fpl">${eur0(t.fpl)}${compSetHTML(w[0],'fpl')}</td><td class="n clickable" data-wk="${w[0]}|rec"><b>${eur0(t.rec)}</b>${compSetHTML(w[0],'rec')}</td></tr>`;
     h+='</tbody></table></div>';
     if(obert){
       h+=`<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:.88rem">
@@ -1676,6 +1729,9 @@ function bindDietari(){
     if(s==='')delete Y().comTpvMes[mes]; else Y().comTpvMes[mes]=num(s);
     save(); go('dietari',{...ctx,mes});
   }));
+  // la fletxa de la setmana obre la comparació, no el detall de la xifra
+  document.querySelectorAll('[data-compset]').forEach(el=>el.addEventListener('click',e=>{
+    e.stopPropagation(); const p=el.dataset.compset.split('|'); obreCompSet(p[0],p[1]);}));
   document.querySelectorAll('[data-caixatot]').forEach(el=>el.addEventListener('click',()=>obreBreakdownCaixaTotal(parseInt(el.dataset.caixatot))));
   document.querySelectorAll('[data-caixaef]').forEach(el=>el.addEventListener('click',()=>obreBreakdownCaixa(parseInt(el.dataset.caixaef))));
   const cxDesa=document.querySelector('#cx_desa');
