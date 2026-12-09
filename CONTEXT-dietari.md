@@ -119,7 +119,12 @@ desplaça la pàgina del darrere, i sense això en desar des d'un formulari sort
 - Esborrar un apunt del banc amb `srcPag` desmarca el `banc` del pagament que el va crear; si no,
   reapareixia el proper cop que es desava la factura.
 - Els botons de desar que tenen una pujada de fitxer al mig (`#x_desa`, `#cp_desa`) es bloquegen
-  mentre puja i es tornen a activar a cada sortida: dos tocs creaven dos registres.
+  mentre puja i es tornen a activar a cada sortida: dos tocs creaven dos registres. (Fins al
+  desembre del 2026 aquest document deia que `#cp_desa` ja ho feia i no era cert: dos tocs a
+  «Desa» d'una compra en creaven dues amb dues factures.)
+- Els desplegables de categoria, concepte i mode del formulari de factura fan servir
+  `optsAmbActual()`: si el valor desat no és a la llista (les 15 factures importades amb
+  «Despeses cc»), s'hi afegeix. Abans es triava la primera opció i en desar canviava en silenci.
 - **Anys històrics**: el botó `+` no surt (`esHistoric()` a `render`). El que s'hi apuntés a Banc,
   Factures o Compres es desava i no comptava a cap total, perquè aquells anys surten de `HISTORIC`.
 - `migra()` **completa cada any amb els camps d'`anyBuit()` que li falten**, i la restauració d'una
@@ -143,6 +148,19 @@ desplaça la pàgina del darrere, i sense això en desar des d'un formulari sort
   era l'únic lloc on vivien.
 - A `migraComissio` **no hi pot tornar** el filtre que esborrava línies amb «comiss» al concepte:
   corria a cada arrencada i es menjava línies noves teves.
+- **Dos aparells** (el Jaume entra des del mòbil i des de l'ordinador). Al núvol hi ha un sol
+  document i desar el substitueix sencer. `pushRemote` primer llegeix `updated_at` (`tsNuvol`) i
+  només escriu si és **igual** al de l'última lectura/escriptura d'aquest aparell (`cacheTs`,
+  `mateixaVersio`). Es compara per igualtat i no per «més nou» perquè els rellotges dels aparells
+  poden anar desajustats. Si no és igual: `conflicte=true`, deixa de desar, baixa una còpia JSON
+  del que hi ha a l'aparell i `obreConflicte()` pregunta quina versió mana (el punt de
+  sincronització es posa vermell i es pot tocar per tornar-hi). `load()` fa el mateix si troba
+  canvis pendents («brut») i el núvol ha canviat; sense canvis pendents, mana sempre el núvol.
+  `refrescaDelNuvol()` carrega sola la versió nova en tornar a l'app si no hi ha res pendent,
+  ni cap modal obert, ni camps a mig escriure. No barregis versions automàticament.
+- **Còpia automàtica** (`copiaAbans`/`descarregaCopia`) abans de restaurar, esborrar l'any,
+  esborrar-ho tot, esborrar els tancaments i inicialitzar olives. Fes-la servir a qualsevol
+  acció nova que esborri o substitueixi dades.
 
 **Olives: d'on surt el diner.** Només hi ha **dues** opcions (`OL_PAG`), i **FpL no n'és una**:
 - `''` = *en factura*: el cost entra per una factura que el Jaume apunta a Factures, i la compra
@@ -247,6 +265,11 @@ La lògica va lligada al **rol**, no al nom → reanomenar és segur, esborrar t
    Al banc, **els ingressos de TPV segueixen aquesta mateixa regla** (`ccAnyMesDe`): un ingrés del
    3 d'agost que tanca la setmana del 27 de juliol compta al juliol, i el camp `tpvData` (dia de
    la venda) mana sobre la data del banc. La resta de moviments compten pel mes de la seva data.
+   **L'any també el mana la setmana**: `anyDeData(ds)`. L'1 i el 2 de gener del 2027 són de la
+   setmana del 28 de desembre i s'apunten al **llibre del 2026** (al del 2027 no sumarien a cap
+   total). «Entrada del dia» ho fa complir amb `dataEsDelLlibre`; Banc (`ccAnyMesDe`), pagaments
+   de factures i compres (`confirmaDatesAny`) i olives avisen abans de desar una data que no
+   comptaria enlloc.
 2. **La comissió TPV es resta EXACTAMENT UN COP**, al total mensual (`totalsMes`). Les setmanes
    es queden amb el brut. Ja s'hi va anar i tornar; no la tornis a treure ni a duplicar.
 3. **Recaptació ≠ efectiu + TPV.** També hi sumen les línies de Fp/FpL/Despeses marcades `rec` i
