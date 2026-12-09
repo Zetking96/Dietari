@@ -964,14 +964,35 @@ function compMesHTML(mes,camp){
   const puja=c.dif>=0, bo=CAMP_COST[camp]?!puja:puja;
   return `<div class="comprec ${bo?'pos':'neg'}" data-compmes="${mes}|${camp}" title="Compara amb ${MESOS[mes]} de ${c.anyAnt}">${puja?'▲':'▼'} ${Math.abs(c.pct).toFixed(1)} %</div>`;
 }
+/* ---- Quantes setmanes té el mes a cada any ----
+   Un mes de 5 setmanes contra un de 4 sempre surt guanyant: per comparar de tu a tu cal la
+   mitjana per setmana. Les setmanes es compten amb la mateixa regla que fa els totals (el mes del
+   dimecres, més les que hagis mogut a mà): són exactament les que sumen a l'import del mes.
+   Les despeses c/c van per mes natural, no per setmanes: allà no s'hi posa. */
+function setmanesCompMesHTML(mes,camp,c){
+  if(camp==='dcc')return '<p class="muted">Les despeses de compte corrent compten per mes natural, no per setmanes.</p>';
+  const nA=setmanesDelMes(parseInt(S.activeYear),mes).length, nB=setmanesDelMes(parseInt(c.anyAnt),mes).length;
+  if(!nA||!nB)return '';
+  const mA=r2(c.act/nA), mB=r2(c.ant/nB);
+  let h=`<h3 style="margin-top:14px">Setmanes del mes</h3><div class="scrollx"><table><thead><tr><th></th><th class="n">${capMes(mes)} ${S.activeYear}</th><th class="n">${capMes(mes)} ${c.anyAnt}</th><th class="n">Variació</th></tr></thead><tbody>`;
+  h+=`<tr><td>Setmanes</td><td class="n">${nA} setm.</td><td class="n">${nB} setm.</td><td class="n">${nA===nB?'igual':(nA>nB?'+':'−')+Math.abs(nA-nB)}</td></tr>`;
+  h+=`<tr class="total"><td>Mitjana per setmana</td><td class="n">${eur0(mA)}</td><td class="n">${eur0(mB)}</td>`+varCellHTML(mA,mB,!!CAMP_COST[camp])+'</tr>';
+  h+='</tbody></table></div>';
+  h+='<p class="muted">'+(nA!==nB
+    ?`Aquest mes té ${nA} setmanes i el de ${c.anyAnt} en tenia ${nB}: la comparació justa és la mitjana per setmana.`
+    :`Els dos mesos tenen les mateixes setmanes: les dues comparacions diuen el mateix.`)+
+    ' Cada setmana compta al mes del seu dimecres (o al que l\'hagis mogut a mà).</p>';
+  return h;
+}
 function obreCompMes(mes,camp){
   const c=compMes(mes,camp); if(!c)return;
   const puja=c.dif>=0, bo=CAMP_COST[camp]?!puja:puja, nom=CAMP_NOM[camp]||camp;
   let h='<div class="scrollx"><table><thead><tr><th>Concepte</th><th class="n">Import</th></tr></thead><tbody>';
-  h+=`<tr><td>${nom} de ${MESOS[mes]} ${S.activeYear}</td><td class="n">${eur0(c.act)}</td></tr>`;
-  h+=`<tr><td>${nom} de ${MESOS[mes]} ${c.anyAnt}</td><td class="n">${eur0(c.ant)}</td></tr>`;
+  h+=`<tr><td>${nom} ${delMes(mes)} ${S.activeYear}</td><td class="n">${eur0(c.act)}</td></tr>`;
+  h+=`<tr><td>${nom} ${delMes(mes)} ${c.anyAnt}</td><td class="n">${eur0(c.ant)}</td></tr>`;
   h+=`<tr class="total"><td>${puja?'Augment':'Disminució'}</td><td class="n ${bo?'pos':'neg'}"><b>${puja?'+':'−'}${eur0(Math.abs(c.dif))} (${puja?'+':'−'}${Math.abs(c.pct).toFixed(1)} %)</b></td></tr>`;
   h+='</tbody></table></div>';
+  h+=setmanesCompMesHTML(mes,camp,c);
   const q=eur0(Math.abs(c.dif));
   h+='<p class="muted">'+(CAMP_COST[camp]
     ? (puja?'Aquest mes has gastat '+q+' més que fa un any.':'Aquest mes has gastat '+q+' menys que fa un any.')
