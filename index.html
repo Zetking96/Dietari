@@ -2671,12 +2671,51 @@ function olivaResumHTML(prodId){
   h+='<h3>Per quatrimestre</h3><table><thead><tr><th>Període</th><th class="n">Quant.</th><th class="n">Import</th></tr></thead><tbody>';
   [0,1,2].forEach(qn=>{if(tq[qn])h+=`<tr><td>${QUATRIN[qn]}</td><td class="n">${tq[qn].q.toLocaleString('ca-ES')}</td><td class="n">${eur0(tq[qn].imp)}</td></tr>`;});
   h+='</tbody></table>';
-  h+='<h3>Totes les compres</h3><div class="scrollx"><table><thead><tr><th>Setmana</th><th class="n">Quant.</th><th class="n">Cost</th><th class="n">€/kg</th><th>Fp/FpL</th></tr></thead><tbody>';
-  ls.forEach(c=>{h+=`<tr><td>${c.set?olSetLabel(c.set):'—'}</td><td class="n">${num(c.quant).toLocaleString('ca-ES')}</td><td class="n">${eur0(num(c.imp))}</td><td class="n">${pkg(c.imp,c.quant)}</td><td>${c.bloc==='fp'?'Fp':c.bloc==='fpl'?'FpL':''}</td></tr>`;});
-  h+='</tbody></table></div>';
+  h+=olivaBeneficiHTML(prodId,ls);
   return h;
 }
-function obreOlivaResum(prodId){const p=Y().olivesCat.find(x=>x.id===prodId);modal(mTitle(p?p.nom:'Oliva')+olivaResumHTML(prodId),el=>bindResumLinks(el));}
+/* D'on surten el benefici i el % del catàleg: compra a compra, amb el preu de venda que hi compta
+   (el de la compra si en té, si no el del catàleg). Fa servir exactament les mateixes línies i la
+   mateixa fórmula que la columna «Benefici» del catàleg (`beneficiLinies` sobre `olivesNetes`
+   amb setmana), perquè el total d'aquí sigui la xifra que hi has tocat. */
+function olivaBeneficiHTML(prodId,ls){
+  const pvCat=olPvCat(prodId);
+  const linia=c=>({qty:c.quant,imp:c.imp,pv:olPv(c)});
+  const ambSet=ls.filter(c=>c.set);
+  const b=beneficiLinies(ambSet.map(linia));
+  const benAny=beneficiLinies(olivesNetes().filter(c=>c.set).map(linia));
+  const pes=(b.cost&&benAny.ben)?100*b.ben/benAny.ben:null;
+  let h='<h3>D\'on surten els imports</h3>';
+  h+=`<div class="recline"><span class="l">Preu de venda del catàleg</span><span class="v num">${pvCat!=null?eur(pvCat)+'/kg':'— (sense preu)'}</span></div>`;
+  h+=`<div class="recline"><span class="l">Venda prevista</span><span class="v num">${b.cost?eur0(b.venda):'—'}</span></div>`;
+  h+=`<div class="recline"><span class="l">− Cost (de les compres amb preu)</span><span class="v num">${b.cost?eur0(b.cost):'—'}</span></div>`;
+  h+=`<div class="recline"><span class="l"><b>Benefici</b></span><span class="v num">${b.cost?eur0(b.ben)+(b.pct!=null?' ('+b.pct.toFixed(1)+' %)':''):'—'}</span></div>`;
+  h+=`<div class="recline"><span class="l">Tros del benefici de les olives de l'any</span><span class="v num">${pes!=null?pes.toFixed(1)+' %':'—'}</span></div>`;
+  h+='<h3>Totes les compres</h3><div class="scrollx"><table><thead><tr><th>Setmana</th><th class="n">Kg</th><th class="n">Cost</th><th class="n">€/kg</th><th class="n">Venda €/kg</th><th class="n">Venda</th><th class="n">Benefici</th><th>D\'on surt</th></tr></thead><tbody>';
+  let tq=0,tc=0;
+  ls.forEach(c=>{
+    const q=num(c.quant), im=num(c.imp), pv=olPv(c), propi=c.pv!=null&&c.pv!=='';
+    const compta=!!c.set&&pv!=null&&q;
+    tq+=q; tc+=im;
+    const ben=compta?r2(q*pv-im):null;
+    h+=`<tr class="clickable" data-olcompra="${c.id}"><td>${c.set?olSetLabel(c.set):'—'}</td><td class="n">${q.toLocaleString('ca-ES')}</td><td class="n">${eur0(im)}</td><td class="n">${pkg(c.imp,c.quant)}</td>`+
+      `<td class="n">${pv!=null?eur(pv)+(propi?' <span class="muted" title="Preu propi d\'aquesta compra">*</span>':''):'<span class="muted">—</span>'}</td>`+
+      `<td class="n">${compta?eur0(r2(q*pv)):'<span class="muted">—</span>'}</td>`+
+      `<td class="n ${ben!=null?(ben>=0?'pos':'neg'):'muted'}">${ben!=null?eur0(ben):'no compta'}</td>`+
+      `<td>${c.bloc==='fp'?'Fp':'Factura'}</td></tr>`;
+  });
+  h+=`<tr class="total"><td>Total</td><td class="n">${tq.toLocaleString('ca-ES')}</td><td class="n">${eur0(tc)}</td><td class="n">${pkg(tc,tq)}</td><td></td><td class="n">${b.cost?eur0(b.venda):''}</td><td class="n ${b.cost?(b.ben>=0?'pos':'neg'):''}">${b.cost?eur0(b.ben):'—'}</td><td></td></tr>`;
+  h+='</tbody></table></div>';
+  h+='<p class="muted">Benefici de cada compra = kg × preu de venda − cost. El preu de venda és el del catàleg, o el de la compra si n\'hi has posat un (marcat amb *). '+
+    'Les compres sense preu de venda no compten al benefici'+(b.sensePv?' (en aquesta oliva, '+eur0(b.sensePv)+' de cost)':'')+'. '+
+    '«D\'on surt» diu si la compra suma al Fp del dietari o si el cost entra per una factura. Toca una compra per editar-la.</p>';
+  return h;
+}
+function obreOlivaResum(prodId){const p=Y().olivesCat.find(x=>x.id===prodId);modal(mTitle(p?p.nom:'Oliva')+olivaResumHTML(prodId),el=>{
+  bindResumLinks(el);
+  el.querySelectorAll('[data-olcompra]').forEach(tr=>tr.addEventListener('click',()=>{
+    const c=Y().olivesCompres.find(x=>x.id==tr.dataset.olcompra); if(c){tancaModal();formOlivaCompra(c);}}));
+});}
 /* ===== Inventari: articles amb quantitat de les línies Fp/FpL/Despeses del dia ===== */
 const INV_BLOCS=[['fpLines','Fp'],['fplLines','FpL'],['despLines','Despeses']];
 /* Totes les línies amb quantitat, de tots els blocs, amb la data i el bloc d'origen */
@@ -2991,7 +3030,7 @@ function vOlives(){
     return `<td class="n ${bo?'pos':'neg'}">${eur0(b.ben)}</td><td class="n">${pes!=null?pes.toFixed(1)+' %':'—'}</td>`;
   };
   h+='<div class="card"><h3>Catàleg ('+cat.length+' tipus)</h3><div class="scrollx"><table><thead><tr><th>Nom</th><th>Tipus</th><th>Com es paga</th><th class="n">Venda €/kg</th><th class="n">Benefici</th><th class="n">% del total</th></tr></thead><tbody>'+
-    cat.map(p=>`<tr class="clickable" data-olcat="${p.id}" data-cerca="${esc(normCerca(p.nom+' '+p.tipus))}"><td>${esc(p.nom)}</td><td>${esc(p.tipus)}</td><td>${olPagSelectHTML(p)}</td><td class="n">${p.pv!=null&&p.pv!==''?num(p.pv).toFixed(2):'<span class="muted">—</span>'}</td>`+cellBenProd(p)+'</tr>').join('')+
+    cat.map(p=>`<tr class="clickable" data-olcat="${p.id}" data-cerca="${esc(normCerca(p.nom+' '+p.tipus))}"><td><span style="${PLNK}" data-olresum="${p.id}" title="D'on surten els imports">${esc(p.nom)}</span></td><td>${esc(p.tipus)}</td><td>${olPagSelectHTML(p)}</td><td class="n">${p.pv!=null&&p.pv!==''?num(p.pv).toFixed(2):'<span class="muted">—</span>'}</td>`+cellBenProd(p)+'</tr>').join('')+
     `<tr class="total"><td colspan="4">Benefici de l'any</td><td class="n ${benAny.ben>=0?'pos':'neg'}">${benAny.cost?eur0(benAny.ben):'—'}</td><td class="n">${benAny.cost?'100,0 %':'—'}</td></tr>`+
     '</tbody></table></div>'+
     `<p class="muted" style="margin:8px 2px 0">El benefici de cada oliva és el de tot l'any ${S.activeYear}, i el % és el tros que li toca del benefici total.`+
