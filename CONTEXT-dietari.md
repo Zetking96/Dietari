@@ -183,7 +183,14 @@ el Fp quadra exacte amb l'Excel). Les compres d'olives d'aquells mesos són nom�
 (quilos, preu, benefici) i poden portar la seva destinació de veritat (Fp o factura) sense moure
 cap xifra. Substitueix l'excepció anterior («deixar-les en factura a posta»), que va acabar
 comptant 4.131,45 € dues vegades quan el desplegable del catàleg les va passar a Fp. **Tot lloc
-nou on una oliva sumi al dietari ha de passar per `olSumaAlDietari()`.** La Perla del 6-04
+nou on una oliva sumi al dietari ha de passar per `olSumaAlDietari()`.** Una compra de juliol endavant a Fp que
+**ja és una línia de Fp del dia** (pagada de caixa i apuntada al dietari) es marca amb `jaAlDia`
+(casella al formulari de la compra) i no torna a sumar; es fa així, i no esborrant la línia, perquè
+la línia porta `rec` i la recaptació ha de seguir quadrant (cas real: Morta del 6-07-2026).
+**Factures d'abans del 22-07 amb olives de juliol**: `factPagsDia` les fa comptar al dietari
+(`factAmbOlivesNoves`), perquè aquestes olives no eren a les línies de l'Excel i, anant «en factura»,
+el seu cost només pot entrar per la factura (cas real: A92 #62, 296,28 €). **Pagaments en diumenge**
+compten al dissabte d'abans: abans es perdien (cap setmana inclou el diumenge). La Perla del 6-04
 (1.112,89 €) té la factura #38 de Jarque. El proveïdor de Kalamata i Morada és A92: les seves
 factures quadren exactes amb aquestes dues olives cada mes.
 

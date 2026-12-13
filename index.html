@@ -820,12 +820,30 @@ function factPagInfo(f){
   if(est==='Parcial')return ' · pagat '+eur0(factPagat(f))+' de '+eur0(num(f.imp))+previst;
   return ' · pagada '+(pays.length>1?'en '+pays.length+' pagaments':dataCA(pays[pays.length-1].data))+(f.recDia?' (rec)':'');
 }
+/* Pagaments de factures que compten al dietari un dia.
+   - Fins al 21-07 el dietari és la còpia de l'Excel i les factures no hi sumen (VINCLES_DES), EXCEPTE
+     les que porten olives de juliol endavant (olImportada fals): aquestes olives no eren a les línies
+     de l'Excel, i si van «en factura» el seu cost només pot entrar per la factura. Cas real: A92 #62
+     (Kalamata + Morada de juliol, pagada el 19-07), que si no, no comptava enlloc.
+   - El diumenge no té fila: un pagament fet en diumenge compta al dissabte d'abans (la mateixa
+     setmana, per mondayOnOrBefore). Si no, es perdia. */
 function factPagsDia(ds){
-  if(!ds||ds<VINCLES_DES)return [];
+  if(!ds)return [];
+  const dd=parseISO(ds), dg=dd.getDay()===6?(dd.setDate(dd.getDate()+1),isoD(dd)):null;
+  const ambOlives=ds<VINCLES_DES?factAmbOlivesNoves():null;
   const out=[];
-  Y().factures.forEach(f=>{factPags(f).forEach(p=>{if(p.data===ds)out.push({f:f,imp:p.imp,talo:p.talo});});});
+  Y().factures.forEach(f=>{
+    if(ambOlives&&!ambOlives.has(f.id))return;
+    factPags(f).forEach(p=>{
+      if(p.data!==ds&&p.data!==dg)return;
+      if(p.data<VINCLES_DES&&!(ambOlives||factAmbOlivesNoves()).has(f.id))return;
+      out.push({f:f,imp:p.imp,talo:p.talo});
+    });
+  });
   return out;
 }
+/* Ids de les factures que porten alguna oliva de juliol endavant (vegeu factPagsDia) */
+function factAmbOlivesNoves(){return new Set(olivesNetes().filter(c=>c.fact&&!olImportada(c)).map(c=>c.fact));}
 function factDia(ds){const seen={},out=[];factPagsDia(ds).forEach(x=>{if(!seen[x.f.id]){seen[x.f.id]=1;out.push(x.f);}});return out;}
 function factDiaRec(ds){return factPagsDia(ds).filter(x=>x.f.recDia).reduce((s,x)=>s+num(x.imp),0);}
 /* Cada factura suma a un bloc del dia segons la seva categoria: Fp / FpL / Despeses (la resta → Despeses) */
@@ -999,7 +1017,7 @@ function obreRevisioOlivesFactura(){
     const md=mesDietariOliva(c), clau=md.any+'-'+md.mes;
     if(clau!==mesAnt){h+=`<h3 style="margin:10px 0 4px;text-transform:capitalize">${MESOS[md.mes]} ${md.any}</h3>`;mesAnt=clau;}
     const pr=propostaOliva(c);
-    const opts=[['','En factura'],['fp',olSumaAlDietari(c)?'Fp · suma al dietari':'Fp (dins del Fp de l\'Excel)']];
+    const opts=[['','En factura'],['fp',olSumaAlDietari(c)?'Fp · suma al dietari':c.jaAlDia&&!olImportada(c)?'Fp (ja a les línies del dia)':'Fp (dins del Fp de l\'Excel)']];
     h+=`<div class="item rvo_fila" style="cursor:default;align-items:center"><div style="min-width:0"><div class="t">${esc(olNom(c))}</div>`+
       `<div class="s">setm. ${olSetLabel(c.set)} · ${num(c.quant).toLocaleString('ca-ES')} kg · <span class="n">${eur(num(c.imp))}</span></div></div>`+
       `<select class="rvo_sel" data-cid="${esc(String(c.id))}" data-prop="${pr}" style="max-width:52%">${opts.map(([v,t])=>`<option value="${v}" ${v===pr?'selected':''}>${t}</option>`).join('')}</select></div>`;
@@ -1035,7 +1053,7 @@ function obreRevisioOlivesFactura(){
   });
 }
 function olFacturaTxt(c){
-  if(c.bloc==='fp')return olSumaAlDietari(c)?'Fp':'Fp (dins del Fp de l\'Excel)';
+  if(c.bloc==='fp')return olSumaAlDietari(c)?'Fp':c.jaAlDia&&!olImportada(c)?'Fp (ja a les línies del dia)':'Fp (dins del Fp de l\'Excel)';
   const f=olFactura(c); if(f)return 'Factura #'+(f.num??'—');
   if(olSenseFacturaPerImport(c))return 'Dins del Fp de l\'Excel';
   return c.senseFactura?'Sense factura':'Factura (sense vincular)';
@@ -4009,7 +4027,9 @@ function olPagCurt(b){return !b?'En factura':(b==='fp'?'Fp':'FpL');}
    de passar per olSumaAlDietari(). Tampoc decideixen la destinació per defecte d'una oliva. */
 const OL_IMPORT_FINS='2026-07-01';
 function olImportada(c){return !!(c&&c.set&&c.set<OL_IMPORT_FINS);}
-function olSumaAlDietari(c){return !!c&&!!c.set&&!olImportada(c);}
+/* `jaAlDia`: la compra es va pagar amb una línia del dia (Fp) que ja hi és; la compra queda pel detall
+   (quilos, preu, benefici) i no torna a sumar. Si no, el mateix diner sortia dues vegades al Fp. */
+function olSumaAlDietari(c){return !!c&&!!c.set&&!olImportada(c)&&!c.jaAlDia;}
 function olPagDe(p){
   if(!p)return '';
   if(p.blocDef!=null)return p.blocDef;
@@ -4088,6 +4108,7 @@ function formOlivaCompra(c){
     <input id="oc_pv" class="num" inputmode="decimal" value="${c.pv??''}" placeholder="${olPvCat(c.prod)!=null?'del catàleg: '+olPvCat(c.prod):'sense preu al catàleg'}">
     <p class="muted" style="margin:4px 0">Deixa-ho buit i es fa servir el preu del catàleg. Omple-ho només si aquella setmana el vas vendre a un altre preu.</p>
     <p class="muted" style="margin:4px 0">Si es paga al moment (Fp) o va en factura es marca a la graella setmanal.</p>
+    ${c.bloc==='fp'&&!olImportada(c)?`<label style="display:flex;gap:8px;align-items:flex-start;margin:8px 0"><input type="checkbox" id="oc_jadia" ${c.jaAlDia?'checked':''} style="width:auto;margin-top:3px"><span>Ja està apuntada a les línies del dia (Fp)<br><span class="muted">Marca-ho si aquest pagament ja és una línia de Fp del dietari: la compra no hi tornarà a sumar.</span></span></label>`:''}
     ${(c.bloc||'')===''?`<label for="oc_fact">Factura d'aquesta compra</label>
     <select id="oc_fact"><option value="">— Sense vincular —</option>${(cf=>(cf&&!facturaLliurePerOlives(cf)?[cf]:[]).concat(facturesPerOlives(c.set||set)))(olFactura(c))
       .map(f=>`<option value="${f.id}" ${f.id===c.fact?'selected':''}>${esc(descFactura(f))}</option>`).join('')}</select>
@@ -4106,6 +4127,7 @@ function formOlivaCompra(c){
       const ocf=el.querySelector('#oc_fact');
       if(ocf&&ocf.value)obj.fact=ocf.value; else if(!ocf&&c.fact)obj.fact=c.fact;
       if(c.senseFactura&&!obj.fact)obj.senseFactura=true;
+      const ocj=el.querySelector('#oc_jadia'); if(ocj?ocj.checked:c.jaAlDia)obj.jaAlDia=true;
       if(!dataEsDelLlibre(obj.set)&&!confirm('La setmana del '+dataCAL(obj.set)+' compta a l\'any '+anyDeData(obj.set)+'.\n\n'+
         'Desada al llibre del '+S.activeYear+' no sortirà a cap mes. Vols desar-la igualment?'))return;
       /* Canviar el producte o la setmana no pot deixar dos registres de la mateixa oliva la mateixa
