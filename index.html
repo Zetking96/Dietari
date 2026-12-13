@@ -2400,15 +2400,11 @@ function formFactura(f){
     ${(nou||f.auto)?'':vinculaCompraHTML(f)}
     ${(nou||f.auto)?'':`<div class="lineblk" style="margin-top:12px">
       <div class="lbhead"><span class="lbtitle">Converteix en compra</span></div>
-      <p class="muted" style="margin:0 0 6px">Passa aquesta factura a Compres perquè els quilos comptin als subtotals. Manté el número, els pagaments i el PDF. Desa primer si has canviat res.</p>
-      <div class="row3">
-        <select id="x_cvtipus"><option value="bacalla">Bacallà</option><option value="conserva">Conserva</option><option value="altres">Altres</option></select>
-        <input id="x_cvprod" placeholder="Producte (Filet…)" list="dl_cvprod"><datalist id="dl_cvprod">${dlOpts(nomsProductes('bacalla'))}</datalist>
-        <input id="x_cvqty" class="num" inputmode="decimal" placeholder="Quantitat">
+      <p class="muted" style="margin:0 0 6px">Passa aquesta factura a Compres perquè els quilos comptin als subtotals. S'obre la fitxa de compra per posar-hi tots els productes; la factura es queda el número, l'import, els pagaments i el PDF. Desa primer si has canviat res.</p>
+      <div class="row2">
+        <select id="x_cvtipus">${COMPRA_TIPUS.map(t=>`<option value="${t}">${esc(tabNom(t))}</option>`).join('')}</select>
+        <button class="small" id="x_cvt" type="button">Converteix en compra</button>
       </div>
-      <input id="x_cvunitat" list="dl_unitats_compra" placeholder="unitat (kg, caixes…)" style="display:none;margin-top:6px">
-      <datalist id="dl_unitats_compra">${dlOpts(unitatsCompra())}</datalist>
-      <button class="small" id="x_cvt" type="button" style="margin-top:6px">Converteix en compra</button>
     </div>`}
     ${nou?'':'<button class="danger" id="x_del" style="width:100%;margin-top:8px">Elimina</button>'}
   `,el=>{
@@ -2444,44 +2440,20 @@ function formFactura(f){
       sincronitzaApuntsBanc(obj);
       save();tancaModal();render();
     });
-    /* Converteix una factura normal en compra de bacallà/conserva: crea el registre a Compres
-       amb els quilos i hi lliga aquesta mateixa factura (no en duplica cap). */
-    const cvTipus=el.querySelector('#x_cvtipus');
-    if(cvTipus)cvTipus.addEventListener('change',()=>{
-      el.querySelector('#x_cvunitat').style.display=COMPRA_CFG[cvTipus.value].unitatLliure?'':'none';
-      el.querySelector('#dl_cvprod').innerHTML=dlOpts(nomsProductes(cvTipus.value));   // els productes del tipus triat
-    });
-    const cvProd=el.querySelector('#x_cvprod');
-    if(cvProd)cvProd.addEventListener('input',()=>aplicaUnitatFila(cvProd,el.querySelector('#x_cvunitat')));
+    /* Converteix una factura normal en compra: obre la fitxa de compra completa (tants productes
+       com calgui) amb el proveïdor, la categoria i l'import de la factura. En desar, la compra es
+       lliga amb aquesta mateixa factura (no se'n crea cap) i et quedes on eres. */
     const cvt=el.querySelector('#x_cvt');
     if(cvt)cvt.addEventListener('click',()=>{
-      const type=el.querySelector('#x_cvtipus').value, cfg=COMPRA_CFG[type];
-      const prod=el.querySelector('#x_cvprod').value.trim();
-      const qty=numOrNull(el.querySelector('#x_cvqty').value);
-      const imp=numOrNull(el.querySelector('#x_imp').value);
-      const unitat=cfg.unitatLliure?el.querySelector('#x_cvunitat').value.trim():'';
-      if(!prod){alert('Falta el nom del producte.');return;}
-      if(qty==null||qty<=0){alert('Falta la quantitat ('+cfg.qtyLab.toLowerCase()+').');return;}
-      if(cfg.unitatLliure&&!unitat){alert('Falta la unitat (kg, caixes, unitats…).');return;}
-      if(cfg.unitatLliure){if(!confirmaUnitats([{nom:prod,unitat}]))return; fixaUnitat(prod,unitat);}
-      if(imp==null){alert('Falta l\'import total.');return;}
+      const type=el.querySelector('#x_cvtipus').value;
+      if(f.auto){alert('Aquesta factura ja està lligada a una compra.');return;}
       // si la compra ja hi és (les de l'Excel), crear-ne una altra la duplicaria
       const jaHi=candidatsCompra(f).find(x=>x.s>=6);
       if(jaHi&&confirm('Sembla que aquesta compra ja és a Compres:\n  '+descCompra(jaHi.type,jaHi.r)+'\n\n'+
-        'Accepta: vincula-la amb aquesta factura (no es crea cap compra nova; recomanat).\nCancel·la: converteix-la igualment en una compra nova.')){
+        'Accepta: vincula-la amb aquesta factura (no es crea cap compra nova; recomanat).\nCancel·la: crea una compra nova per a aquesta factura.')){
         vinculaCompraFactura(jaHi.type,jaHi.r,f); save(); tancaModal(); render(); return;
       }
-      if(!confirm('Convertir la factura #'+(f.num??'—')+' en una compra '+deTitol(type)+':\n'+
-        prod+' · '+qty+' '+(unitat||cfg.qtyLab.toLowerCase())+' · '+eur0(imp)+
-        '\n\nLa factura es manté (mateix número i pagaments) i queda lligada a la compra.'))return;
-      const r={id:uid(),prov:el.querySelector('#x_emp').value.trim(),data:f.dataPagISO||'',
-        diaCat:['Despeses','FpL','Fp'].includes(f.categoria)?f.categoria:'FpL',
-        productes:[{producte:prod,qty:qty,imp:imp,pv:null,iva:null,unitat:unitat}]};
-      if(!Array.isArray(Y()[type]))Y()[type]=[];
-      Y()[type].push(r);
-      const fx=Y().factures.find(x=>x.id===f.id);
-      if(fx){fx.auto=true;fx.srcType=type;fx.srcId=r.id;}
-      save();tancaModal();go('compres',{tab:type,sub:'quatri'});
+      tancaModal(); formCompra(type,null,{factura:f});
     });
     const xv=el.querySelector('#x_vincula');
     if(xv)xv.addEventListener('click',()=>{
@@ -3461,9 +3433,14 @@ function obreArticleAltres(key){
     el.querySelectorAll('tr[data-dia]').forEach(tr=>tr.addEventListener('click',()=>{tancaModal();go('avui',{data:tr.dataset.dia});}));
   });
 }
-function formCompra(type,r){
+function formCompra(type,r,opts){
   const cfg=COMPRA_CFG[type]; const nou=!r;
-  r=r||{prov:'',data:'',diaCat:'FpL',productes:[]};
+  /* opts.factura: compra nova que surt d'una factura que ja existeix («Converteix en compra»).
+     Ve amb el proveïdor, la categoria i l'import de la factura; en desar s'hi lliga, i la factura
+     es queda el seu número, l'import, els pagaments i el fitxer. */
+  const fConv=opts&&opts.factura&&!opts.factura.auto?opts.factura:null;
+  r=r||(fConv?{prov:fConv.empresa||'',data:(primerPagament(factPags(fConv))||{}).data||fConv.dataPagISO||'',
+    diaCat:fConv.categoria||'FpL',productes:[],total:num(fConv.imp)}:{prov:'',data:'',diaCat:'FpL',productes:[]});
   const fLig=r.id?Y().factures.find(x=>x.auto&&x.srcType===type&&x.srcId===r.id):null;
   const mix=!!cfg.unitatLliure;   // «Altres»: cada producte duu la seva unitat
   const buit={producte:'',qty:'',imp:'',pv:'',iva:'',unitat:''};
@@ -3509,8 +3486,10 @@ function formCompra(type,r){
       ${cands.length?'':'<div class="muted" style="margin-top:6px">No n\'he trobat cap que s\'hi assembli. Si la factura existeix amb un altre proveïdor o import, obre-la a Factures i vincula-la des d\'allà.</div>'}
     </div>`;
   }
-  modal(mTitle(nou?'Nova factura '+deTitol(type):'Edita factura')+vincHTML+`
-    <label>Núm. intern</label><input id="cp_num" class="num" inputmode="numeric" value="${fLig&&fLig.num!=null?fLig.num:nextFacturaNum()}">
+  if(fConv)vincHTML=`<div class="warn" style="margin-bottom:10px"><b>Compra de la factura #${esc(String(fConv.num??'—'))}</b><br>
+    ${esc(descFactura(fConv))}<br>Posa-hi tots els productes amb el botó «+ producte». En desar, la compra queda lligada a aquesta factura, que es queda el seu número, l'import i els pagaments.</div>`;
+  modal(mTitle(fConv?'Converteix en compra '+deTitol(type):nou?'Nova factura '+deTitol(type):'Edita factura')+vincHTML+`
+    ${fConv?'':`<label>Núm. intern</label><input id="cp_num" class="num" inputmode="numeric" value="${fLig&&fLig.num!=null?fLig.num:nextFacturaNum()}">`}
     <label>Proveïdor</label><input id="cp_prov" list="dl_provs" value="${esc(r.prov||'')}">
     <datalist id="dl_provs">${dlOpts(provList())}</datalist>
     <label>Categoria al dietari</label>${diaCatSelect('cp_cat',r.diaCat)}
@@ -3528,9 +3507,9 @@ function formCompra(type,r){
     <label for="cp_total">Import total de la factura</label>
     <input id="cp_total" class="num" inputmode="decimal" placeholder="Deixa-ho buit si és la suma amb IVA" value="${r.total??''}">
     <div class="recline"><span class="l">Descompte</span><span class="v num" id="cp_desc">—</span></div>
-    ${paysSectionHTML(((ps)=>ps.length?ps:(r.data?[{data:r.data,talo:'',imp:compraTotal(r)}]:[]))(fLig?factPags(fLig).map(p=>({...p})):[]))}
-    ${pdfFormatHTML(fLig)}
-    <p class="muted" style="margin:4px 0">Es crea una factura lligada amb el total. La data de la factura és la del pagament. Mentre no hi hagi cap pagament fet, la factura surt com a <b>pendent</b> (un taló amb data futura també queda pendent fins que arribi el dia).</p>
+    ${fConv?'':paysSectionHTML(((ps)=>ps.length?ps:(r.data?[{data:r.data,talo:'',imp:compraTotal(r)}]:[]))(fLig?factPags(fLig).map(p=>({...p})):[]))}
+    ${fConv?'':pdfFormatHTML(fLig)}
+    ${fConv?'':`<p class="muted" style="margin:4px 0">Es crea una factura lligada amb el total. La data de la factura és la del pagament. Mentre no hi hagi cap pagament fet, la factura surt com a <b>pendent</b> (un taló amb data futura també queda pendent fins que arribi el dia).</p>`}
     <button class="primary" id="cp_desa">Desa</button>
     ${fLig&&fLig.vinculada?`<button class="small" id="cp_desvinc" type="button" style="width:100%;margin-top:8px">Desvincula de la factura #${esc(String(fLig.num??'—'))} (si l'has lligat malament)</button>`:''}
     ${nou?'':'<button class="danger" id="cp_del" style="width:100%;margin-top:8px">Elimina</button>'}
@@ -3591,6 +3570,11 @@ function formCompra(type,r){
       const provF=el.querySelector('#cp_prov').value.trim(), catF=el.querySelector('#cp_cat').value, totF=totalManual();
       const vSel=el.querySelector('#cp_vinc');
       let fVinc=vSel&&vSel.value?Y().factures.find(x=>x.id===vSel.value&&!x.auto):null, jaConfirmat=false;
+      if(fConv){
+        if(!productes.some(p=>p.producte)){deixa();alert('Posa almenys un producte.');return;}
+        if(fConv.auto){deixa();alert('Aquesta factura ja s\'ha lligat a una altra compra.');return;}
+        fVinc=fConv; jaConfirmat=true;
+      }
       if(!fVinc&&!fLig){
         const millor=candidatsFactura(type,{id:r.id,prov:provF,data:r.data||'',productes,total:totF}).find(x=>x.s>=6);
         if(millor&&confirm('Sembla que la factura d\'aquesta compra ja és a Factures:\n  '+descFactura(millor.f)+'\n\n'+
