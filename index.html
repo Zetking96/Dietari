@@ -3377,7 +3377,50 @@ function vCompra(type){
         </tbody></table><p class="muted" style="margin:8px 2px 0">Les taules de dalt van sense IVA, perquè el €/${cfg.unitLab} es pugui comparar amb el d'abans. Això és el pont cap al que realment surt del banc.</p></div>`;
     }
   }
+  if(sub==='quatri'&&type==='bacalla')h+=bacAnysHTML();
   return h;
+}
+/* Bacallà per any: kg, preu mitjà (€/kg amb IVA) i total gastat. 2003–2025 vénen de l'Excel del Jaume
+   (només aquests totals); d'ençà es calculen de les compres de l'any (total de factura, amb IVA).
+   La variació la calcula l'app. */
+const BAC_HIST={
+ '2003':[10725,65930],'2004':[11275,64690],'2005':[14250,81340],'2006':[14475,92785],'2007':[16285,109838],
+ '2008':[20975,131378],'2009':[25555,144541],'2010':[24822,144155],'2011':[23788,143011],'2012':[24415,148879],
+ '2013':[23575,130904],'2014':[26932,154307],'2015':[28079,150415],'2016':[28357.37,159214.94],'2017':[25859.79,152376.51],
+ '2018':[25762,170617.81],'2019':[22046.52,150809.63],'2020':[20347.74,142510],'2021':[21123.8,137703.3],'2022':[18470.72,147765.76],
+ '2023':[17727,145066.63],'2024':[19314,147379],'2025':[18355,162690]
+};
+function bacAny(any){
+  if(BAC_HIST[any])return {kg:BAC_HIST[any][0],tot:BAC_HIST[any][1]};
+  if(!S.years[any])return null;
+  const prev=S.activeYear;
+  try{
+    S.activeYear=any;
+    const rs=Y().bacalla||[];
+    const kg=rs.reduce((s,r)=>s+compraQty(r),0);
+    return kg?{kg:r2(kg),tot:r2(rs.reduce((s,r)=>s+compraTotal(r),0))}:null;
+  }finally{S.activeYear=prev;}
+}
+function bacAnysHTML(){
+  const anys=[...new Set(Object.keys(BAC_HIST).concat(Object.keys(S.years)))].sort().filter(a=>bacAny(a));
+  if(!anys.length)return '';
+  const f=(v,d)=>v.toLocaleString('ca-ES',{minimumFractionDigits:d,maximumFractionDigits:d});
+  const vari=(act,ant,d,bo)=>{
+    if(!ant)return '<td class="n muted">—</td>';
+    const x=act-ant,pct=100*x/ant,s=x>=0?'+':'−';
+    return `<td class="n ${(x>=0)===bo?'pos':'neg'}">${s}${f(Math.abs(x),d)}<div class="muted" style="font-size:.72rem">${s}${f(Math.abs(pct),1)} %</div></td>`;
+  };
+  const files=anys.map((a,i,arr)=>{
+    const k=bacAny(a),pm=k.tot/k.kg,pa=i?bacAny(arr[i-1]):null;
+    return `<tr${a===S.activeYear?' class="total"':''}><td>${a}${a===hui().slice(0,4)?' <span class="muted">(fins avui)</span>':''}</td>`+
+      `<td class="n">${f(k.kg,0)}</td>${vari(k.kg,pa&&pa.kg,0,true)}`+
+      `<td class="n">${f(pm,2)}</td>${vari(pm,pa&&pa.tot/pa.kg,2,false)}`+
+      `<td class="n"><b>${eur0(k.tot)}</b></td>${vari(k.tot,pa&&pa.tot,0,false)}</tr>`;
+  });
+  return '<div class="card"><h3>Bacallà per any</h3><div class="scrollx"><table><thead><tr><th>Any</th>'+
+    '<th class="n">Kg</th><th class="n">Var.</th><th class="n">Preu mitjà €/kg</th><th class="n">Var.</th><th class="n">Total</th><th class="n">Var.</th></tr></thead><tbody>'+
+    files.join('')+'</tbody></table></div>'+
+    '<p class="muted" style="margin:8px 2px 0">Preu mitjà = total gastat / kg, amb IVA. La variació és respecte a l\'any anterior. Del 2003 al 2025 són els totals de l\'Excel; d\'ençà, la suma de les compres de bacallà.</p></div>';
 }
 function vBacalla(){return vCompra('bacalla');}
 function vConserva(){return vCompra('conserva');}
