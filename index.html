@@ -2587,6 +2587,17 @@ function vPersonal(){
     h+=`<div class="item" data-pers="${p.id}"><div class="t">${esc(p.nom)}</div><div class="imp">${eur(anyPers(p))}<div class="muted" style="text-align:right">${S.activeYear}</div></div></div>`;
   });
   h+='<button class="primary" id="pers_nou" type="button" style="margin-top:8px">+ Treballador</button></div>';
+  /* Nòmines pel banc: el botó per apuntar-ne una i les que ja hi ha aquest any */
+  if(ps.length){
+    const noms=(Y().cc||[]).filter(m=>{const i=ccPersInfo(m);return i&&i.tipus==='nomina'&&m.estat!=='Cancelat';})
+      .sort((a,b)=>(b.data||'').localeCompare(a.data||''));
+    h+=`<div class="card"><h3>Nòmines pel banc</h3>
+      <p class="muted" style="margin:0 0 8px">Per a qui cobra la nòmina per transferència: crea el moviment «Nòmina (nom)» al Banc, a ${esc(catNomina().nom)}, ja lligat al treballador.</p>
+      <button class="primary" id="pers_nomina" type="button">+ Apunta una nòmina al banc</button>
+      ${noms.length?'<div style="margin-top:8px">'+noms.map(m=>{const i=ccPersInfo(m);return `<div class="item" data-ccnom="${m.id}"><div><div class="t">${esc(persNom(i.pid))}</div><div class="s">Nòmina de ${MESOS[i.mes]} · pagada el ${dataCA(m.data)}</div></div><div class="imp">${eur(num(m.debe))}</div></div>`;}).join('')+'</div>'
+        :'<div class="muted" style="margin-top:8px">Encara no n\'hi ha cap aquest any.</div>'}
+    </div>`;
+  }
   /* Cost mes a mes */
   if(ps.length&&mesos.length){
     h+=`<div class="card"><h3>Cost per mes · ${S.activeYear}</h3><p class="muted" style="margin:0 0 6px">Toca una xifra per veure d'on surt.</p><div class="scrollx"><table><thead><tr><th>Mes</th>${ps.map(p=>`<th class="n">${esc(p.nom)}</th>`).join('')}<th class="n">Total</th></tr></thead><tbody>`;
@@ -2666,6 +2677,10 @@ function assignaPeca(font,ref,tipusCC,pid){
 }
 function bindPersonal(){
   const nou=$('#pers_nou'); if(nou)nou.addEventListener('click',()=>formTreballador());
+  const bNom=$('#pers_nomina'); if(bNom)bNom.addEventListener('click',()=>formNomina());
+  document.querySelectorAll('[data-ccnom]').forEach(el=>el.addEventListener('click',()=>{
+    const m=Y().cc.find(x=>x.id===el.dataset.ccnom); if(m)formCC(m);
+  }));
   document.querySelectorAll('[data-pers]').forEach(el=>el.addEventListener('click',()=>{
     const p=personal().find(x=>x.id===el.dataset.pers); if(p)formTreballador(p);
   }));
@@ -2723,11 +2738,48 @@ function formPersonaMes(p,mes){
       <tr class="total"><td>Total</td><td class="n">${eur(c.total)}</td></tr></tbody></table>
     ${c.peces.length?'<h3 style="margin-top:12px">Apunts vinculats</h3>'+c.peces.map(x=>`<div class="item"${x.font==='banc'?` data-obrecc="${x.ref}"`:x.font==='dia'?` data-obredia="${x.data}"`:''}><div><div class="t">${esc(x.desc)}</div><div class="s">${dataCA(x.data)} · ${FONT_PECA[x.font]} · ${x.tipus==='ss'?'SS':'salari'}</div></div><div class="imp">${eur(x.imp)}</div></div>`).join('')
       :'<p class="muted" style="margin-top:10px">Aquest mes no hi ha res vinculat a '+esc(p.nom)+'.</p>'}
+    ${persMesOk(S.activeYear,mes)?`<button class="primary" type="button" id="pm_nom" style="margin-top:10px">+ Apunta la nòmina de ${MESOS[mes]} al banc</button>`:''}
   `,el=>{
+    const bn=el.querySelector('#pm_nom'); if(bn)bn.addEventListener('click',()=>{tancaModal();formNomina(p.id,mes);});
     el.querySelectorAll('[data-obrecc]').forEach(b=>b.addEventListener('click',()=>{
       const m=Y().cc.find(x=>x.id===b.dataset.obrecc); tancaModal(); if(m)formCC(m);
     }));
     el.querySelectorAll('[data-obredia]').forEach(b=>b.addEventListener('click',()=>{tancaModal();go('avui',{data:b.dataset.obredia});}));
+  });
+}
+/* Nòmina pagada per transferència: crea al Banc «Nòmina (nom)» a Despeses cc, lligada al
+   treballador i al mes de la nòmina (pers/persTipus/persMes), igual que si es fes des del Banc. */
+function catNomina(){return ccCatByRole('despcc')||ccCat('despcc')||ccCats()[0];}
+function formNomina(pid,mes){
+  const h=hui();
+  const mesDef=mes!=null?mes:(h.slice(0,4)===S.activeYear?mesDeIso(h):11);
+  const fi=m=>new Date(Date.UTC(parseInt(S.activeYear),m+1,0)).toISOString().slice(0,10);
+  const dataDe=m=>h.slice(0,7)===fi(m).slice(0,7)?h:fi(m);
+  modal(mTitle('Nòmina pel banc')+`
+    <label>Treballador</label><select id="no_pers">${persOptsHTML(pid||'','— tria el treballador —')}</select>
+    <div class="row2">
+      <div><label>Nòmina de</label><select id="no_mes">${MESOS.map((n,i)=>`<option value="${i}" ${i===mesDef?'selected':''}>${capMes(i)} ${S.activeYear}</option>`).join('')}</select></div>
+      <div><label>Data del càrrec</label><input type="date" id="no_data" value="${dataDe(mesDef)}"></div>
+    </div>
+    <label>Import</label><input id="no_imp" class="num" inputmode="decimal" placeholder="0,00">
+    <p class="muted" style="margin:4px 0">Es crea al Banc el moviment «Nòmina (nom)» a ${esc(catNomina().nom)}. Després el pots editar o esborrar des del Banc.</p>
+    <button class="primary" id="no_desa" type="button">Apunta al banc</button>
+  `,el=>{
+    el.querySelector('#no_mes').addEventListener('change',e=>{el.querySelector('#no_data').value=dataDe(parseInt(e.target.value));});
+    el.querySelector('#no_desa').addEventListener('click',()=>{
+      const p=personal().find(x=>x.id===el.querySelector('#no_pers').value);
+      const m=parseInt(el.querySelector('#no_mes').value), data=el.querySelector('#no_data').value, v=numOrNull(el.querySelector('#no_imp').value);
+      if(!p){alert('Tria el treballador.');return;}
+      if(!data){alert('Falta la data.');return;}
+      if(!v||v<=0){alert('Falta l\'import.');return;}
+      if(!persMesOk(S.activeYear,m)&&!confirm('Els salaris només compten a partir de desembre del 2026: aquesta nòmina es desarà al Banc però no sumarà al cost del treballador.\n\nVols apuntar-la igualment?'))return;
+      const ja=(Y().cc||[]).some(x=>{const i=ccPersInfo(x);return i&&i.pid===p.id&&i.tipus==='nomina'&&i.mes===m&&x.estat!=='Cancelat';});
+      if(ja&&!confirm('La nòmina de '+MESOS[m]+' de '+p.nom+' ja és al banc. Vols afegir-ne una altra?'))return;
+      if(data.slice(0,4)!==S.activeYear&&!confirm('Aquesta data és de l\'any '+data.slice(0,4)+' i ara tens obert el '+S.activeYear+'.\n\nDesat aquí no sumarà a cap mes. Vols desar-lo igualment?'))return;
+      const mov={id:uid(),data,concepte:'Nòmina '+p.nom,catId:catNomina().id,estat:'Pagat',
+        debe:v,haber:null,recDia:false,tpvData:'',obs:'',pers:p.id,persTipus:'nomina',persMes:m};
+      Y().cc=[...Y().cc,mov]; save();tancaModal();render();
+    });
   });
 }
 

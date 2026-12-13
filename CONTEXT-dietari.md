@@ -397,6 +397,8 @@ La lògica va lligada al **rol**, no al nom → reanomenar és segur, esborrar t
   i nòmines de salari no compten. **Les quotes SS compten tot l'any** (ja estaven ben imputades) i el
   camp de treballador del Banc surt sempre. «Compara treballadors» (`comparaPersHTML`, `ctx.cmpPers`,
   `ctx.cmpMesos`, diversos mesos alhora; cap = tots) compara SS, salari, total, mitjana i % entre els treballadors triats.
+  Targeta **«Nòmines pel banc»** a Personal (i botó a la finestra de cada mes): `formNomina(pid,mes)`
+  crea al Banc «Nòmina (nom)» a Despeses cc amb `pers`/`persTipus:'nomina'`/`persMes`.
 - **Factures**: pagaments múltiples amb forma de pagament i apunt al banc opcional; conversió de
   factura normal a compra.
 - **Seguretat**: auditada i tancada (RLS, bucket per carpeta d'usuari, registres tancats,
