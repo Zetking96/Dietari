@@ -381,18 +381,16 @@ La lògica va lligada al **rol**, no al nom → reanomenar és segur, esborrar t
   compra associada (`facturaTeCompra`: `auto` + `srcType` de compra + la compra existeix) i les
   que tenen més pagaments (també previstos) que import. «Està bé» desa `f.okSenseCompra` o
   `f.okPagament={pagat,imp}`; aquest darrer torna a avisar si canvien els pagaments o l'import.
-- **Personal** (Més → «Personal», `vPersonal`): fitxes globals a `S.personal`
-  `{id, nom, ss, salari, paga:'dia'|'banc', bancDes, alta, baixa, obs}` (alta/baixa/bancDes són
-  'AAAA-MM'). **El cost surt del que ja està apuntat i vinculat al treballador** (`pecesPersonal`):
-  línies del dia (Fp/FpL/Despeses) i d'«efectiu utilitzat» de la setmana (`caixaSet`) amb
-  `pers`=id, i moviments del Banc amb `pers`/`persTipus` ('ss'|'nomina')/`persMes`
-  (`ccPersInfo`; les nòmines antigues només porten `srcNomina:{pid,mes}`). El desplegable «qui ho
-  ha cobrat?» (`persRowHTML`, `bindPersAuto`) surt a les línies quan el concepte encaixa amb
-  `RX_SALARI` o ja té treballador; al formulari del Banc hi ha Treballador + Què és + De quin mes.
-  A la pestanya, les quotes SS del banc (`RX_SS` o vinculades) i els salaris apuntats tenen el seu
-  desplegable (`assignaPeca`). Prioritat a `costPersMes`: vinculat > a mà
-  (`Y().personalMes[id][mes]`) > fitxa (surt en gris). Si cobra pel banc (`persBancMes`), «Apunta»
-  crea «Nòmina (nom)» a **Despeses cc** ja vinculat. Res d'això no mou cap total del dietari.
+- **Personal** (Més → «Personal», `vPersonal`): la fitxa del treballador és **només el nom**
+  (`S.personal`, global); el Jaume no vol res més al formulari. **El cost surt del que ja està
+  apuntat i vinculat** (`pecesPersonal`): línies del dia (Fp/FpL/Despeses) i d'«efectiu utilitzat»
+  de la setmana (`caixaSet`) amb `pers`=id, i moviments del Banc amb `pers`/`persTipus`
+  ('ss'|'nomina')/`persMes` (`ccPersInfo`; les nòmines de la primera versió porten
+  `srcNomina:{pid,mes}`). El desplegable «qui ho ha cobrat?» (`persRowHTML`, `bindPersAuto`) surt a
+  les línies quan el concepte encaixa amb `RX_SALARI` o ja té treballador; al formulari del Banc hi
+  ha Treballador + Què és + De quin mes. La llista «Quotes SS al banc» només agafa el concepte
+  **«Quota SS»** (`RX_SS`) o el que ja està vinculat com a SS: el Jaume no vol TGSS, autònoms ni
+  altres noms semblants, que són altres coses. Res d'això no mou cap total del dietari.
 - **Factures**: pagaments múltiples amb forma de pagament i apunt al banc opcional; conversió de
   factura normal a compra.
 - **Seguretat**: auditada i tancada (RLS, bucket per carpeta d'usuari, registres tancats,
