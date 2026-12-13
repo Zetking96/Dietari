@@ -377,6 +377,16 @@ La lògica va lligada al **rol**, no al nom → reanomenar és segur, esborrar t
   (`confirmaUnitats`). Es canvia a Compres → Altres → Resum per article (✎ i «Unifica»,
   `obreUnitatProd`): demana l'equivalència de cada unitat antiga i converteix quantitat i preu de
   venda (també `pvProd`), mai l'import. Bacallà (kg) i Conserva (unitats) no en tenen.
+- **Olives en factura ↔ factura**: `olivesCompres[].fact = id de la factura`. Una factura pot
+  portar diverses olives (A92: Kalamata + Morada cada mes); vincular **no toca** la factura ni cap
+  xifra. Pendents (`olivesPendentsFactura`): «en factura», sense `fact` ni `senseFactura`, i fora
+  les de gener–juny d'olives que van a Fp (`olSenseFacturaPerImport`: el cost ja és al Fp de
+  l'Excel). Propostes (`candidatsFacturaOlives`): el que queda per cobrir de la factura
+  (`restaFacturaOlives`) = suma de les olives de la setmana, i data de −10 a +60 dies. Es vincula
+  des de Vincles («Olives en factura sense factura», per setmana), des de la factura («Olives
+  d'aquesta factura», `olivesFacturaHTML`/`obreVinculaOlives`, que també deixa triar les de
+  l'Excel: la Perla d'abril té la #38) i des de la compra d'olives (`#oc_fact`). Una factura amb
+  olives compta com a «amb compra» a `facturaTeCompra`. `formOlivaCompra` ha de conservar `fact`.
 - **Factures per revisar** (targeta a dalt de Factures, `revisioFacturesHTML`): les que no tenen
   compra associada (`facturaTeCompra`: `auto` + `srcType` de compra + la compra existeix) i les
   que tenen més pagaments (també previstos) que import. «Està bé» desa `f.okSenseCompra` o
