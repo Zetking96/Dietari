@@ -974,8 +974,70 @@ function olMarcaFactura(c){
   return ' <span class="chip pendent">sense factura</span>';
 }
 function vinculaOlivesFactura(cs,f){(cs||[]).forEach(c=>{c.fact=f.id;delete c.senseFactura;});}
+/* ---- Revisar les olives marcades «en factura» que no tenen cap factura vinculada ----
+   Moltes venen de l'Excel amb «en factura» sense ser-ho. Proposta per a cadascuna: si l'oliva va
+   en factura (catàleg), es queda; si és de gener–juny, «Ja comptat al Fp (Excel)» (no torna a
+   sumar); si és de juliol endavant, «Fp» (sí que suma al dietari). */
+function olivesARevisar(){
+  return olivesNetes().filter(c=>c.set&&(c.bloc||'')===''&&!olFactura(c))
+    .sort((a,b)=>a.set.localeCompare(b.set)||olNom(a).localeCompare(olNom(b),'ca'));
+}
+function propostaOliva(c){
+  const p=olCatDe(c), def=p?(p.blocDef!=null?p.blocDef:olPagDe(p)):'';
+  if(def==='')return '';
+  return olImportada(c)?'excel':'fp';
+}
+function mesDietariOliva(c){const a=anyDeData(c.set);return {any:a,mes:mesSetmanaEf(c.set,a)};}
+function obreRevisioOlivesFactura(){
+  const rows=olivesARevisar();
+  if(!rows.length){alert('No hi ha cap oliva marcada «en factura» sense factura vinculada.');return;}
+  let h='<p class="muted" style="margin:0 0 8px">Olives marcades «en factura» que no tenen cap factura vinculada. Tria on va cadascuna. Ve marcada una proposta: '+
+    '<b>Fp</b> suma al Fp del dietari; <b>Ja comptat al Fp (Excel)</b> (només gener–juny) no torna a sumar, perquè el cost ja és a les línies de l\'Excel; <b>En factura</b> la deixa com està.</p>'+
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"><button class="small" id="rvo_prop" type="button">Posa totes les propostes</button><button class="small" id="rvo_cap" type="button">Deixa-les totes en factura</button></div>'+
+    '<div style="max-height:52vh;overflow-y:auto">';
+  let mesAnt='';
+  rows.forEach(c=>{
+    const md=mesDietariOliva(c), clau=md.any+'-'+md.mes;
+    if(clau!==mesAnt){h+=`<h3 style="margin:10px 0 4px;text-transform:capitalize">${MESOS[md.mes]} ${md.any}</h3>`;mesAnt=clau;}
+    const pr=propostaOliva(c);
+    const opts=[['','En factura'],['fp','Fp · suma al dietari']].concat(olImportada(c)?[['excel','Ja comptat al Fp (Excel)']]:[]);
+    h+=`<div class="item rvo_fila" style="cursor:default;align-items:center"><div style="min-width:0"><div class="t">${esc(olNom(c))}</div>`+
+      `<div class="s">setm. ${olSetLabel(c.set)} · ${num(c.quant).toLocaleString('ca-ES')} kg · <span class="n">${eur(num(c.imp))}</span></div></div>`+
+      `<select class="rvo_sel" data-cid="${esc(String(c.id))}" data-prop="${pr}" style="max-width:52%">${opts.map(([v,t])=>`<option value="${v}" ${v===pr?'selected':''}>${t}</option>`).join('')}</select></div>`;
+  });
+  h+='</div><div class="recline"><span class="l">Canvis</span><span class="v num" id="rvo_res">—</span></div>'+
+    '<button class="primary" id="rvo_desa" style="margin-top:8px">Aplica els canvis</button>';
+  modal(mTitle('Revisa les olives en factura ('+rows.length+')')+h,el=>{
+    const sels=[...el.querySelectorAll('.rvo_sel')];
+    const cDe=s=>rows.find(c=>String(c.id)===s.dataset.cid);
+    const recalc=()=>{
+      let n=0,fp=0;
+      sels.forEach(s=>{const fila=s.closest('.rvo_fila');fila.style.background=s.value?'var(--sal)':'';
+        if(s.value){n++;if(s.value==='fp')fp+=num(cDe(s).imp);}});
+      el.querySelector('#rvo_res').textContent=n+' oliva(es) · el Fp puja '+eur(r2(fp));
+    };
+    el.addEventListener('change',recalc); recalc();
+    el.querySelector('#rvo_prop').addEventListener('click',()=>{sels.forEach(s=>{s.value=s.dataset.prop;});recalc();});
+    el.querySelector('#rvo_cap').addEventListener('click',()=>{sels.forEach(s=>{s.value='';});recalc();});
+    el.querySelector('#rvo_desa').addEventListener('click',()=>{
+      const canvis=sels.filter(s=>s.value).map(s=>({c:cDe(s),v:s.value})).filter(x=>x.c);
+      if(!canvis.length){alert('No has triat cap canvi.');return;}
+      // quant puja el Fp de cada mes del dietari (només les que passen a Fp)
+      const perMes={};
+      canvis.filter(x=>x.v==='fp').forEach(x=>{const md=mesDietariOliva(x.c), k=MESOS[md.mes]+' '+md.any;perMes[k]=r2((perMes[k]||0)+num(x.c.imp));});
+      const linies=canvis.map(x=>'setm. '+olSetLabel(x.c.set)+' · '+olNom(x.c)+' · '+eur(num(x.c.imp))+' → '+olPagNom(x.v));
+      if(!confirm('Es canviaran '+canvis.length+' oliva(es):\n\n· '+linies.slice(0,30).join('\n· ')+(linies.length>30?'\n· … i '+(linies.length-30)+' més':'')+
+        '\n\n'+(Object.keys(perMes).length?'El Fp del dietari puja:\n'+Object.keys(perMes).map(k=>'  '+k+': +'+eur(perMes[k])).join('\n'):'El Fp del dietari no es mou (cap passa a Fp).')+
+        '\n\nAbans es baixarà una còpia de seguretat.\n\nHo aplico?'))return;
+      if(!copiaAbans('revisar-olives'))return;
+      canvis.forEach(x=>{x.c.bloc=x.v;});
+      save(); tancaModal(); render();
+    });
+  });
+}
 function olFacturaTxt(c){
   if(c.bloc==='fp')return 'Fp';
+  if(c.bloc==='excel')return 'Ja comptat al Fp (Excel)';
   const f=olFactura(c); if(f)return 'Factura #'+(f.num??'—');
   if(olSenseFacturaPerImport(c))return 'Dins del Fp de l\'Excel';
   return c.senseFactura?'Sense factura':'Factura (sense vincular)';
@@ -3861,6 +3923,8 @@ function vOlives(){
       '</tbody></table></div></div>';
   }
   h+=`<div class="monthbar"><button class="small" data-navsetol="-7">‹</button><span class="m" style="font-size:.85rem;text-transform:none">Setmana ${olSetLabel(set)}</span><button class="small" data-navsetol="7">›</button></div>`;
+  const aRevisar=olivesARevisar().length;
+  if(aRevisar)h+=`<div class="warn"><b>${aRevisar} ${aRevisar===1?'oliva marcada':'olives marcades'} «en factura» sense cap factura vinculada.</b> Moltes venen de l'Excel i no són de factura: revisa-les i posa-les on toca.<div style="margin-top:8px"><button class="small" id="olRevFact" type="button">Revisa les olives en factura</button></div></div>`;
   h+='<button id="editSet" class="primary" style="width:100%;margin-bottom:12px">Edita compres d\'aquesta setmana</button>';
   const wr=olivesNetes().filter(c=>c.set===set);
   if(!wr.length)h+='<div class="card muted">Cap compra registrada aquesta setmana.</div>';
@@ -3935,8 +3999,12 @@ function olGraellaHTML(){
    que apuntes a Factures: la factura és la que compta a FpL, i la compra d'olives no hi suma res.
    Sense això, qui apuntava la compra I la factura comptava la mateixa oliva dues vegades. */
 const OL_PAG=[['fact','En factura (no suma al dietari)'],['fp','Fp · pagat al moment']];
-function olPagNom(b){const v=b||'fact';const o=OL_PAG.find(x=>x[0]===v);return o?o[1]:v;}
-function olPagCurt(b){return !b?'En factura':(b==='fp'?'Fp':'FpL');}
+/* Tercera destinació, només per a compres de gener–juny 2026 (venen de l'Excel): el seu cost JA és
+   dins de les línies de Fp importades. Diu la veritat («no és factura») sense tornar-la a sumar:
+   com «en factura», no suma res al dietari. No es pot triar al catàleg ni a setmanes noves. */
+const OL_EXCEL=['excel','Ja comptat al Fp (Excel)'];
+function olPagNom(b){const v=b||'fact';if(v==='excel')return OL_EXCEL[1];const o=OL_PAG.find(x=>x[0]===v);return o?o[1]:v;}
+function olPagCurt(b){return !b?'En factura':(b==='fp'?'Fp':b==='excel'?'Fp (Excel)':'FpL');}
 /* Com es paga una oliva: el que digui la seva fitxa, i si encara no s'hi ha dit mai, el que facin
    les seves compres. Si no, la fitxa diria «en factura» mentre les compres sumen a FpL. */
 /* Les olives de gener a juny del 2026 venen de la importació de l'Excel i són «en factura» a posta:
@@ -4061,7 +4129,9 @@ function formSetmanaOlives(setISO){
   const set=setISO||ctx.setOl||defaultSet();
   const recs=olivesNetes().filter(c=>c.set===set);
   const cur={};recs.forEach(c=>cur[c.prod]=c);
-  const blocSel=b=>`<select class="oc_bloc" style="width:100%">${OL_PAG.map(([v,t])=>{const val=v==='fact'?'':v;return `<option value="${val}" ${val===(b||'')?'selected':''}>${olPagCurt(val)}</option>`;}).join('')}</select>`;
+  // «Fp (Excel)» només surt a les compres que ja el tenen: si no, desar la setmana el canviaria
+  const blocSel=b=>`<select class="oc_bloc" style="width:100%">${OL_PAG.map(([v])=>v==='fact'?'':v).concat(b==='excel'?['excel']:[])
+    .map(val=>`<option value="${val}" ${val===(b||'')?'selected':''}>${olPagCurt(val)}</option>`).join('')}</select>`;
   const rows=cat.map(p=>{const c=cur[p.id];
     return `<tr data-prod="${p.id}"><td style="padding:3px 4px">${esc(p.nom)}<br><span class="muted">${esc(p.tipus)}</span></td>
       <td style="padding:3px 2px"><input class="num oc_q" inputmode="decimal" value="${c?(c.quant??''):''}" style="width:100%"></td>
@@ -4122,6 +4192,7 @@ function bindCompres(){
   }));
   document.querySelectorAll('[data-navsetol]').forEach(b=>b.addEventListener('click',()=>go('compres',{tab:'olives',setOl:navSet(ctx.setOl||defaultSet(),parseInt(b.dataset.navsetol)),olGrid:ctx.olGrid,olGridMode:ctx.olGridMode})));
   const es=$('#editSet'); if(es)es.addEventListener('click',()=>formSetmanaOlives(ctx.setOl));
+  const orf=$('#olRevFact'); if(orf)orf.addEventListener('click',obreRevisioOlivesFactura);
   const ok=$('#olAvisOk');
   if(ok)ok.addEventListener('click',()=>{delete S._olFactAvis;save();go('compres',{...ctx,tab:'olives'});});
   const on=$('#olNeteja');

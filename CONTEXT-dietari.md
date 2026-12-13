@@ -377,6 +377,14 @@ La lògica va lligada al **rol**, no al nom → reanomenar és segur, esborrar t
   (`confirmaUnitats`). Es canvia a Compres → Altres → Resum per article (✎ i «Unifica»,
   `obreUnitatProd`): demana l'equivalència de cada unitat antiga i converteix quantitat i preu de
   venda (també `pvProd`), mai l'import. Bacallà (kg) i Conserva (unitats) no en tenen.
+- **Tercera destinació d'olives, `bloc:'excel'`** («Ja comptat al Fp (Excel)», `OL_EXCEL`): per a
+  compres de gener–juny 2026 que venien de l'Excel marcades «en factura» sense ser-ho. **No suma res**
+  (el cost ja és a les línies de Fp importades): igual que «en factura», però dient la veritat.
+  Només es tria a la revisió (`obreRevisioOlivesFactura`, botó a Olives quan hi ha olives «en
+  factura» sense factura vinculada) i només per a compres `olImportada`; no surt al catàleg ni a
+  setmanes noves, i la graella setmanal la conserva en desar. Proposta (`propostaOliva`): oliva de
+  factura → es queda; gener–juny → 'excel'; juliol endavant → 'fp'. Aplicar fa còpia i ensenya
+  quant puja el Fp de cada mes.
 - **Olives en factura ↔ factura**: `olivesCompres[].fact = id de la factura`. Una factura pot
   portar diverses olives (A92: Kalamata + Morada cada mes); vincular **no toca** la factura ni cap
   xifra. Pendents (`olivesPendentsFactura`): «en factura», sense `fact` ni `senseFactura`, i fora
