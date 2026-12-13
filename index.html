@@ -2619,15 +2619,18 @@ function vPersonal(){
   }
   return h;
 }
-/* Compara el cost dels treballadors que triïs (ctx.cmpPers) en tot el període o en un mes (ctx.cmpMes) */
+/* Compara el cost dels treballadors que triïs (ctx.cmpPers) en els mesos que triïs (ctx.cmpMesos; buit = tots) */
 function comparaPersHTML(ps,mesos,peces){
   const sel=(Array.isArray(ctx.cmpPers)?ctx.cmpPers:[]).filter(id=>ps.some(p=>p.id===id));
-  const mesSel=ctx.cmpMes!=null&&ctx.cmpMes!==''&&mesos.includes(parseInt(ctx.cmpMes))?parseInt(ctx.cmpMes):null;
+  const mesSel=(Array.isArray(ctx.cmpMesos)?ctx.cmpMesos:[]).filter(m=>mesos.includes(m)).sort((a,b)=>a-b);
   let h=`<div class="card"><h3>Compara treballadors</h3><p class="muted" style="margin:0 0 6px">Toca els treballadors que vulguis comparar.</p>
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">${ps.map(p=>`<button type="button" class="small${sel.includes(p.id)?' primary':''}" style="width:auto;margin:0" data-cmppers="${p.id}">${esc(p.nom)}</button>`).join('')}</div>
-    <label>Període</label><select id="cmp_mes"><option value="">Tots els mesos (${mesos.length})</option>${mesos.map(m=>`<option value="${m}" ${m===mesSel?'selected':''}>${capMes(m)} ${S.activeYear}</option>`).join('')}</select>`;
+    <label>Mesos <span class="muted">(toca els que vulguis; cap = tots)</span></label>
+    <div style="display:flex;flex-wrap:wrap;gap:6px">${mesos.map(m=>`<button type="button" class="small${mesSel.includes(m)?' primary':''}" style="width:auto;margin:0" data-cmpmes="${m}">${capMes(m).slice(0,3)}</button>`).join('')}
+      ${mesSel.length?'<button type="button" class="small" style="width:auto;margin:0" data-cmpmes="tots">Tots</button>':''}</div>
+    <div class="muted" style="margin-top:4px">${mesSel.length?'Compares: '+mesSel.map(m=>MESOS[m]).join(', ')+' '+S.activeYear:'Compares tots els mesos ('+mesos.length+')'}</div>`;
   if(sel.length<2)return h+'<div class="muted" style="margin-top:8px">Tria\'n almenys dos.</div></div>';
-  const rang=mesSel!=null?[mesSel]:mesos;
+  const rang=mesSel.length?mesSel:mesos;
   const dades=sel.map(id=>{const p=ps.find(x=>x.id===id);let ss=0,sal=0,amb=0;
     rang.forEach(m=>{const c=costPersMes(p,m,peces);ss+=c.ss;sal+=c.salari;if(c.total)amb++;});
     return {p,ss:r2(ss),sal:r2(sal),tot:r2(ss+sal),mitja:amb?r2((ss+sal)/amb):0};});
@@ -2674,7 +2677,11 @@ function bindPersonal(){
     const id=b.dataset.cmppers, sel=Array.isArray(ctx.cmpPers)?ctx.cmpPers:[];
     ctx.cmpPers=sel.includes(id)?sel.filter(x=>x!==id):[...sel,id]; render();
   }));
-  const cmpMes=$('#cmp_mes'); if(cmpMes)cmpMes.addEventListener('change',()=>{ctx.cmpMes=cmpMes.value;render();});
+  document.querySelectorAll('[data-cmpmes]').forEach(b=>b.addEventListener('click',()=>{
+    const v=b.dataset.cmpmes, sel=Array.isArray(ctx.cmpMesos)?ctx.cmpMesos:[];
+    if(v==='tots'){ctx.cmpMesos=[];render();return;}
+    const m=parseInt(v); ctx.cmpMesos=sel.includes(m)?sel.filter(x=>x!==m):[...sel,m]; render();
+  }));
   document.querySelectorAll('[data-assigna]').forEach(sel=>sel.addEventListener('change',()=>{
     const p=sel.dataset.assigna.split('|');
     const tipusCC=p.pop(), font=p.shift();
