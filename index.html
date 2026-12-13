@@ -1431,7 +1431,9 @@ function bindAvui(){
         quant:row.querySelector('.li-quant').value,unitat:row.querySelector('.li-unitat').value});});
     return arr;};
   const syncLines=()=>{['fp','fpl','desp'].forEach(k=>{avuiLines[k]=readBlock(k);});};
-  const renderBlock=key=>{const cap=key.charAt(0).toUpperCase()+key.slice(1);document.getElementById('blk'+cap).innerHTML=lineBlockHTML(key);};
+  // la unitat de cada article s'omple sola (i queda fixa) en escriure el concepte
+  const unitatsBloc=el=>el.querySelectorAll('.lrow[data-k]').forEach(row=>aplicaUnitatFila(row.querySelector('.li-c'),row.querySelector('.li-unitat')));
+  const renderBlock=key=>{const cap=key.charAt(0).toUpperCase()+key.slice(1);const el=document.getElementById('blk'+cap);el.innerHTML=lineBlockHTML(key);unitatsBloc(el);};
   const recalc=()=>{
     const tpvBrut=num($('#f_tpv').value), tpvBanc=tpvBancDia(ds0), tpvNet=tpvBanc>0?tpvBanc:tpvBrut;
     let r=num($('#f_ef').value)+tpvNet;
@@ -1449,6 +1451,7 @@ function bindAvui(){
   ['f_ef','f_tpv'].forEach(id=>$('#'+id).addEventListener('input',recalc));
   // Delegació d'esdeveniments al card (sobreviu als re-renders dels blocs)
   const card=$('#cardAvui');
+  bindUnitatsAuto(card,'.lrow[data-k]','.li-c','.li-unitat');
   card.addEventListener('input',e=>{if(e.target.closest('.lrow'))recalc();});
   card.addEventListener('change',e=>{if(e.target.classList.contains('li-rec'))recalc();});
   card.addEventListener('click',e=>{
@@ -1490,6 +1493,10 @@ function bindAvui(){
     const d={ef:numOrNull($('#f_ef').value),tpv:numOrNull($('#f_tpv').value),
       fpLines:netLines(avuiLines.fp),fplLines:netLines(avuiLines.fpl),despLines:netLines(avuiLines.desp),
       obs:$('#f_obs').value.trim()};
+    // articles amb quantitat: la unitat ha de ser la del producte; un de nou queda fixat
+    const ambQuant=[...d.fpLines,...d.fplLines,...d.despLines].filter(l=>l.quant!=null&&l.c);
+    if(!confirmaUnitats(ambQuant.map(l=>({nom:l.c,unitat:l.unitat}))))return;
+    ambQuant.forEach(l=>fixaUnitat(l.c,l.unitat));
     if(!diaTeRes(d)){delete Y().dies[ds];}
     else Y().dies[ds]=d;
     save();
@@ -2427,6 +2434,8 @@ function formFactura(f){
     if(cvTipus)cvTipus.addEventListener('change',()=>{
       el.querySelector('#x_cvunitat').style.display=COMPRA_CFG[cvTipus.value].unitatLliure?'':'none';
     });
+    const cvProd=el.querySelector('#x_cvprod');
+    if(cvProd)cvProd.addEventListener('input',()=>aplicaUnitatFila(cvProd,el.querySelector('#x_cvunitat')));
     const cvt=el.querySelector('#x_cvt');
     if(cvt)cvt.addEventListener('click',()=>{
       const type=el.querySelector('#x_cvtipus').value, cfg=COMPRA_CFG[type];
@@ -2437,6 +2446,7 @@ function formFactura(f){
       if(!prod){alert('Falta el nom del producte.');return;}
       if(qty==null||qty<=0){alert('Falta la quantitat ('+cfg.qtyLab.toLowerCase()+').');return;}
       if(cfg.unitatLliure&&!unitat){alert('Falta la unitat (kg, caixes, unitats…).');return;}
+      if(cfg.unitatLliure){if(!confirmaUnitats([{nom:prod,unitat}]))return; fixaUnitat(prod,unitat);}
       if(imp==null){alert('Falta l\'import total.');return;}
       // si la compra ja hi és (les de l'Excel), crear-ne una altra la duplicaria
       const jaHi=candidatsCompra(f).find(x=>x.s>=6);
@@ -3014,12 +3024,21 @@ function vCompra(type){
     const arts=articlesAltres();
     if(!arts.length)h+='<div class="card muted">Encara no hi ha articles. Crea una factura amb el botó +, o posa quantitat i unitat a una línia de Fp/FpL/Despeses des d\'«Entrada del dia».</div>';
     else{
-      h+='<div class="card tight"><div class="scrollx"><table><thead><tr><th>Article</th><th class="n">Quantitat</th><th class="n">Import</th><th class="n">€/unitat</th><th>D\'on surt</th></tr></thead><tbody>';
+      // productes amb la unitat barrejada (o diferent de la fixada): s'han d'unificar
+      const perNom={};arts.forEach(a=>{(perNom[clauUnitat(a.nom)]=perNom[clauUnitat(a.nom)]||{nom:a.nom,us:new Set()}).us.add(a.unitat);});
+      const barrejats=Object.values(perNom).filter(x=>{const fix=(S.unitatsProd||{})[clauUnitat(x.nom)];return x.us.size>1||(fix&&!x.us.has(fix));});
+      if(barrejats.length){
+        h+='<div class="warn"><b>'+(barrejats.length===1?'Un producte té':barrejats.length+' productes tenen')+' la unitat barrejada.</b> Unifica\'ls perquè les quantitats es puguin sumar:'+
+          barrejats.map(x=>`<div style="margin-top:6px">· ${esc(x.nom)} <span class="muted">(${[...x.us].map(u=>esc(u||'sense unitat')).join(', ')})</span> <button class="small" data-unitatprod="${esc(x.nom)}" type="button">Unifica</button></div>`).join('')+'</div>';
+      }
+      h+='<div class="card tight"><div class="scrollx"><table><thead><tr><th>Article</th><th class="n">Quantitat</th><th>Unitat</th><th class="n">Import</th><th class="n">€/unitat</th><th>D\'on surt</th></tr></thead><tbody>';
       let gim=0;
       arts.forEach(a=>{gim+=a.imp;
         const font=(a.qFact&&a.qDia)?'les dues':(a.qFact?'factures':'dia a dia');
-        h+=`<tr class="clickable" data-artalt="${esc(a.key)}" data-cerca="${esc(normCerca(a.nom+' '+provsArticle(a.key)))}"><td>${esc(a.nom)}</td><td class="n">${a.q.toLocaleString('ca-ES')} ${esc(a.unitat)}</td><td class="n">${eur0(a.imp)}</td><td class="n">${a.q?(a.imp/a.q).toFixed(2):'—'}</td><td class="muted">${font}</td></tr>`;});
-      h+=`<tr class="total"><td>Total</td><td></td><td class="n">${eur0(gim)}</td><td colspan="2"></td></tr>`;
+        h+=`<tr class="clickable" data-artalt="${esc(a.key)}" data-cerca="${esc(normCerca(a.nom+' '+provsArticle(a.key)))}"><td>${esc(a.nom)}</td><td class="n">${a.q.toLocaleString('ca-ES')}</td>`+
+          `<td style="white-space:nowrap">${esc(a.unitat||'—')} <button class="small" data-unitatprod="${esc(a.nom)}" type="button" title="Canvia la unitat d'aquest producte">✎</button></td>`+
+          `<td class="n">${eur0(a.imp)}</td><td class="n">${a.q?(a.imp/a.q).toFixed(2):'—'}</td><td class="muted">${font}</td></tr>`;});
+      h+=`<tr class="total"><td>Total</td><td></td><td></td><td class="n">${eur0(gim)}</td><td colspan="2"></td></tr>`;
       h+='</tbody></table></div></div><div class="muted" style="font-size:.8rem">Junta el que compres per factura i el que apuntes al dia a dia amb quantitat. Cada article se separa per unitat (kg, caixes, unitats…): no es poden sumar entre elles. Els imports són sense IVA. Clica un article per veure'+"'"+'n el detall.</div>';
     }
   } else if(sub==='producte'){
@@ -3202,6 +3221,119 @@ function invLinies(){
 /* Articles d'«Altres» = (nom, unitat) normalitzats, ajuntant les DUES fonts: els productes de
    les factures i el que has apuntat al dia a dia amb quantitat. */
 function artKey(nom,unitat){return (nom||'').trim().toLowerCase()+'|'+(unitat||'').trim().toLowerCase();}
+/* ===== Unitat fixa de cada producte (Altres i línies del dia amb quantitat) =====
+   Un producte va sempre en la mateixa unitat: si la Brandada són «unitats», ho són sempre. Viu a
+   `S.unitatsProd[normCerca(nom)]` (global, val per a tots els anys). Si encara no s'ha desat, es
+   dedueix: si totes les compres del producte fan servir la mateixa unitat, és aquella. Els
+   formularis l'omplen sols i la bloquegen; es canvia (i s'unifica el passat) des de
+   Compres → Altres → Resum per article. */
+function clauUnitat(nom){return normCerca(nom);}
+/* Tots els registres amb quantitat d'un producte, de tots els anys: {any, unitat, qty, set(nou)} */
+function registresUnitat(nom){
+  const k=clauUnitat(nom), out=[];
+  Object.keys(S.years||{}).forEach(a=>{const y=S.years[a];
+    (y.altres||[]).forEach(r=>(r.productes||[]).forEach(p=>{if(clauUnitat(p.producte)===k)out.push({any:a,unitat:(p.unitat||'').trim(),qty:num(p.qty),font:'factura',obj:p,on:r.prov||''});}));
+    Object.keys(y.dies||{}).forEach(ds=>{const d=y.dies[ds];['fpLines','fplLines','despLines'].forEach(key=>(d[key]||[]).forEach(l=>{
+      if(l.quant!=null&&clauUnitat(l.c)===k)out.push({any:a,unitat:(l.unitat||'').trim(),qty:num(l.quant),font:'dia',obj:l,on:ds});}));});
+  });
+  return out;
+}
+function unitatsDeProducte(nom){
+  const m={};registresUnitat(nom).forEach(x=>{const u=x.unitat;m[u]=m[u]||{n:0,q:0};m[u].n++;m[u].q+=x.qty;});
+  return m;
+}
+/* La unitat que mana: la desada, o la única que s'ha fet servir. '' si no n'hi ha cap clara. */
+function unitatProd(nom){
+  if(!clauUnitat(nom))return '';
+  const fix=(S.unitatsProd||{})[clauUnitat(nom)]; if(fix)return fix;
+  const us=Object.keys(unitatsDeProducte(nom)).filter(Boolean);
+  return us.length===1?us[0]:'';
+}
+function fixaUnitat(nom,u){
+  const k=clauUnitat(nom), v=(u||'').trim(); if(!k||!v)return;
+  if(!S.unitatsProd)S.unitatsProd={};
+  if(!S.unitatsProd[k])S.unitatsProd[k]=v;
+}
+/* Omple i bloqueja la unitat d'una fila quan el producte ja en té una. nomEl/unEl: inputs de la fila. */
+function aplicaUnitatFila(nomEl,unEl){
+  if(!nomEl||!unEl)return;
+  const u=unitatProd(nomEl.value);
+  if(u&&(!unEl.value.trim()||unEl.dataset.auto==='1'||unEl.value.trim()===u)){
+    unEl.value=u; unEl.readOnly=true; unEl.dataset.auto='1';
+    unEl.title='«'+nomEl.value.trim()+'» va sempre en '+u+'. Es canvia a Compres → Altres → Resum per article.';
+    unEl.style.background='var(--sal)'; unEl.style.borderColor='';
+  }else if(u&&unEl.value.trim()!==u){
+    // registre antic amb una altra unitat: es deixa, però es marca
+    unEl.readOnly=false; unEl.title='Aquest producte va en «'+u+'»'; unEl.style.borderColor='var(--vermell)'; unEl.style.background='';
+  }else if(unEl.dataset.auto==='1'){
+    unEl.value=''; unEl.readOnly=false; unEl.dataset.auto=''; unEl.title=''; unEl.style.background=''; unEl.style.borderColor='';
+  }
+}
+/* Lliga-ho a un contenidor: en escriure el nom, la unitat de la mateixa fila s'omple sola */
+function bindUnitatsAuto(cont,filaSel,nomSel,unSel){
+  if(!cont)return;
+  const fila=row=>aplicaUnitatFila(row.querySelector(nomSel),row.querySelector(unSel));
+  cont.querySelectorAll(filaSel).forEach(fila);
+  cont.addEventListener('input',e=>{if(e.target.matches&&e.target.matches(nomSel)){const row=e.target.closest(filaSel);if(row)fila(row);}});
+  cont.addEventListener('change',e=>{if(e.target.matches&&e.target.matches(nomSel)){const row=e.target.closest(filaSel);if(row)fila(row);}});
+}
+/* ---- Canviar la unitat d'un producte i unificar el que ja hi ha ----
+   Canviar només l'etiqueta seria un error (3 caixes no són 3 unitats): per a cada unitat antiga
+   es demana l'equivalència i es converteixen la quantitat i el preu de venda. L'import no es toca. */
+const r3=n=>Math.round(n*1000)/1000, r4=n=>Math.round(n*10000)/10000;
+function equivalentsUnitat(a,b){const s=x=>normCerca(x).replace(/s$/,'');return s(a)===s(b);}
+function obreUnitatProd(nom){
+  const us=unitatsDeProducte(nom), fix=(S.unitatsProd||{})[clauUnitat(nom)]||'';
+  const mesUsada=Object.keys(us).filter(Boolean).sort((a,b)=>us[b].n-us[a].n)[0]||'';
+  const actual=fix||mesUsada;
+  const llista=Object.keys(us).map(u=>`<li>${esc(u||'(sense unitat)')}: ${us[u].n} registre(s), ${r3(us[u].q).toLocaleString('ca-ES')} en total</li>`).join('');
+  modal(mTitle('Unitat de «'+nom+'»')+`
+    <p class="muted" style="margin:0 0 6px">Aquest producte anirà sempre en aquesta unitat: a les compres d'${esc(tabNom('altres'))} i a les línies del dia s'omplirà sola. Ara surt amb:</p>
+    <ul style="margin:0 0 10px">${llista||'<li>cap registre</li>'}</ul>
+    <label for="up_target">Unitat del producte</label>
+    <input id="up_target" list="dl_unitats_compra" value="${esc(actual)}">
+    <datalist id="dl_unitats_compra">${dlOpts(unitatsCompra())}</datalist>
+    <div id="up_factors"></div>
+    <button class="primary" id="up_desa" style="margin-top:10px">Desa</button>`,el=>{
+    const tgt=el.querySelector('#up_target'), cont=el.querySelector('#up_factors');
+    const pinta=()=>{
+      const t=tgt.value.trim(), altres=Object.keys(us).filter(u=>u!==t);
+      if(!t||!altres.length){cont.innerHTML=t?'<p class="muted" style="margin:8px 0 0">Tots els registres ja són en «'+esc(t)+'».</p>':'';return;}
+      cont.innerHTML='<h3 style="margin:12px 0 4px">Equivalències</h3><p class="muted" style="margin:0 0 6px">Per convertir el que ja tens apuntat. La quantitat es multiplica i el preu de venda es divideix; l\'import no canvia.</p>'+
+        altres.map(u=>`<div class="row2" style="align-items:center;margin-bottom:6px"><span>1 ${esc(u||'(sense unitat)')} =</span><span style="display:flex;gap:6px;align-items:center"><input class="num up_f" data-u="${esc(u)}" inputmode="decimal" value="${(!u||equivalentsUnitat(u,t))?'1':''}" style="width:90px"> ${esc(t)}</span></div>`).join('');
+    };
+    tgt.addEventListener('input',pinta); pinta();
+    el.querySelector('#up_desa').addEventListener('click',()=>{
+      const t=tgt.value.trim(); if(!t){alert('Posa la unitat.');return;}
+      const factors={}; let falta=false;
+      cont.querySelectorAll('.up_f').forEach(i=>{const v=numOrNull(i.value);if(v==null||v<=0)falta=true;else factors[i.dataset.u]=v;});
+      if(falta){alert('Posa totes les equivalències (un número més gran que 0).');return;}
+      const regs=registresUnitat(nom).filter(x=>x.unitat!==t);
+      if(!regs.length){ if(!S.unitatsProd)S.unitatsProd={}; S.unitatsProd[clauUnitat(nom)]=t; save(); tancaModal(); render(); return; }
+      const linies=regs.map(x=>x.any+' · '+(x.font==='factura'?'factura '+(x.on||''):'dia '+dataCA(x.on))+' · '+r3(x.qty).toLocaleString('ca-ES')+' '+(x.unitat||'(sense unitat)')+' → '+r3(x.qty*factors[x.unitat]).toLocaleString('ca-ES')+' '+t);
+      if(!confirm('«'+nom+'» passarà a anar sempre en «'+t+'». Es converteixen '+regs.length+' registre(s):\n\n· '+linies.slice(0,25).join('\n· ')+(linies.length>25?'\n· … i '+(linies.length-25)+' més':'')+
+        '\n\nL\'import de cada compra no canvia. Abans es baixarà una còpia de seguretat.\n\nHo aplico?'))return;
+      if(!copiaAbans('unificar-unitat'))return;
+      regs.forEach(x=>{const f=factors[x.unitat];
+        if(x.font==='factura'){x.obj.qty=r3(num(x.obj.qty)*f); if(x.obj.pv!=null&&x.obj.pv!=='')x.obj.pv=r4(num(x.obj.pv)/f);}
+        else x.obj.quant=r3(num(x.obj.quant)*f);
+        x.obj.unitat=t;});
+      // el preu de venda desat per producte i unitat (pestanya Productes) també passa a la unitat nova
+      Object.values(S.years||{}).forEach(y=>{if(!y.pvProd)return;
+        Object.keys(factors).forEach(u=>{const kv=clauPv('altres',nom,u), kn=clauPv('altres',nom,t);
+          if(y.pvProd[kv]!=null){if(y.pvProd[kn]==null)y.pvProd[kn]=r4(num(y.pvProd[kv])/factors[u]);delete y.pvProd[kv];}});});
+      if(!S.unitatsProd)S.unitatsProd={}; S.unitatsProd[clauUnitat(nom)]=t;
+      save(); tancaModal(); render();
+    });
+  });
+}
+/* Abans de desar: si una fila porta una unitat diferent de la del producte, es pregunta */
+function confirmaUnitats(files){
+  const mal=files.filter(x=>x.nom&&x.unitat&&unitatProd(x.nom)&&unitatProd(x.nom)!==x.unitat);
+  if(!mal.length)return true;
+  return confirm(mal.map(x=>'«'+x.nom+'» va sempre en '+unitatProd(x.nom)+', i aquí hi ha «'+x.unitat+'».').join('\n')+
+    '\n\nSi és un error, cancel·la i corregeix-ho. Per canviar la unitat d\'un producte, ves a Compres → Altres → Resum per article.\n\nDesar-ho igualment?');
+}
 function articlesAltres(){
   const map={};
   const posa=(nom,unitat,q,imp,origen)=>{
@@ -3352,7 +3484,11 @@ function formCompra(type,r){
       dEl.textContent=eur0(desc)+(desc<-0.005?' (et cobren de més)':'')+' · pagues '+eur0(tot);
       dEl.className='v num'+(Math.abs(desc)>0.005?(desc>0?' pos':' neg'):'');
     };
-    const rerender=arr=>{cont.innerHTML=arr.map(prowHTML).join('');recalc();};
+    let refrescaUnitats=null;
+    const rerender=arr=>{cont.innerHTML=arr.map(prowHTML).join('');recalc();if(refrescaUnitats)refrescaUnitats();};
+    // «Altres»: la unitat de cada producte s'omple sola i queda fixa
+    if(mix){bindUnitatsAuto(cont,'.prow','.p-nom','.p-unitat');
+      refrescaUnitats=()=>cont.querySelectorAll('.prow').forEach(row=>aplicaUnitatFila(row.querySelector('.p-nom'),row.querySelector('.p-unitat')));}
     cont.addEventListener('input',recalc);
     cont.addEventListener('click',e=>{const d=e.target.closest('.p-del');if(!d)return;const arr=readProds();const i=[...cont.querySelectorAll('.prow')].indexOf(d.closest('.prow'));arr.splice(i,1);if(!arr.length)arr.push({...buit});rerender(arr);});
     el.querySelector('#cp_add').addEventListener('click',()=>{const arr=readProds();arr.push({...buit});rerender(arr);});
@@ -3368,6 +3504,9 @@ function formCompra(type,r){
       bt.disabled=true; const etiq=bt.textContent; bt.textContent='Desant…';
       const deixa=()=>{bt.disabled=false;bt.textContent=etiq;};
       const productes=readProds().filter(p=>p.producte||p.qty!=null||p.imp!=null||p.pv!=null||p.iva!=null||p.unitat);
+      if(mix&&!confirmaUnitats(productes.map(p=>({nom:p.producte,unitat:p.unitat})))){deixa();return;}
+      // un producte nou queda fixat amb la seva unitat, però només quan la compra es desa de debò
+      const fixaUnitatsCompra=()=>{if(mix)productes.forEach(p=>fixaUnitat(p.producte,p.unitat));};
       /* Vincle amb una factura que ja existeix: la triada al desplegable, o, si no se n'ha triat cap i
          n'hi ha una del mateix proveïdor i el mateix import, la que proposa l'app abans de crear-ne una
          de nova. Així no queda la mateixa factura dues vegades (ni el FpL comptat doble). */
@@ -3388,6 +3527,7 @@ function formCompra(type,r){
         // el número, els pagaments i el fitxer són els de la factura: el que hi hagi al formulari no compta
         syncFacturaSrc(type,obj.id,{imp:compraTotal(obj),categoria:obj.diaCat,empresa:fVinc.empresa||obj.prov,concepte:cfg.concepte+(nomsV.length?' · '+nomsV.join(', '):'')});
         sincronitzaApuntsBanc(fVinc);
+        fixaUnitatsCompra();
         save();tancaModal();render();
         return;
       }
@@ -3410,6 +3550,7 @@ function formCompra(type,r){
         // si la pujada peta, la compra ja és a les dades: es desa igualment, només sense el fitxer
         try{ await aplicaPdf(fNou); }catch(e){ alert('La compra s\'ha desat, però el fitxer NO s\'ha pujat. Torna-ho a provar obrint-la de nou.'); }
         sincronitzaApuntsBanc(fNou);}
+      fixaUnitatsCompra();
       save();tancaModal();render();
     });
     const dv=el.querySelector('#cp_desvinc');
@@ -3730,6 +3871,7 @@ function bindCompres(){
   // la cerca es manté en canviar de pestanya: buscar «filet» i passar de Bacallà a Conserva
   document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>go('compres',{tab:b.dataset.tab,cerca:ctx.cerca})));
   document.querySelectorAll('[data-sub]').forEach(b=>b.addEventListener('click',()=>go('compres',{tab:ctx.tab,sub:b.dataset.sub,cerca:ctx.cerca})));
+  document.querySelectorAll('[data-unitatprod]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();obreUnitatProd(b.dataset.unitatprod);}));
   document.querySelectorAll('[data-pvprod]').forEach(el=>el.addEventListener('click',e=>{
     e.stopPropagation(); editaPvProd(el.dataset.pvtype,el.dataset.pvprod,el.dataset.pvnom,el.dataset.pvun);}));
   const cq=$('#cmp_q');

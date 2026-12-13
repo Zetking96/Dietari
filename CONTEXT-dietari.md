@@ -369,6 +369,14 @@ La lògica va lligada al **rol**, no al nom → reanomenar és segur, esborrar t
   correlatiu i FpL doble. `facturesDuplicades`/`fusionaDuplicada`: es queda la de l'Excel i fora la
   repetida (amb còpia abans). `syncFacturaSrc` ja **no buida** obs, mode ni taló d'una factura
   existent. `r.senseFactura` = marcada «no té factura» (només treu la compra de la llista).
+- **Unitat fixa per producte** (Altres i línies del dia amb quantitat): `S.unitatsProd[normCerca(nom)]`,
+  global per a tots els anys. `unitatProd(nom)` = la desada o, si totes les compres en fan servir
+  una sola, aquella. Els formularis (compra d'Altres, Entrada del dia, «Converteix en compra»)
+  l'omplen sols i la bloquegen (`bindUnitatsAuto`/`aplicaUnitatFila`); un producte nou queda fixat
+  quan es desa (`fixaUnitat`), i desar amb una unitat diferent demana confirmació
+  (`confirmaUnitats`). Es canvia a Compres → Altres → Resum per article (✎ i «Unifica»,
+  `obreUnitatProd`): demana l'equivalència de cada unitat antiga i converteix quantitat i preu de
+  venda (també `pvProd`), mai l'import. Bacallà (kg) i Conserva (unitats) no en tenen.
 - **Factures per revisar** (targeta a dalt de Factures, `revisioFacturesHTML`): les que no tenen
   compra associada (`facturaTeCompra`: `auto` + `srcType` de compra + la compra existeix) i les
   que tenen més pagaments (també previstos) que import. «Està bé» desa `f.okSenseCompra` o
