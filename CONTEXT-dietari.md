@@ -386,11 +386,10 @@ La lògica va lligada al **rol**, no al nom → reanomenar és segur, esborrar t
   des de Vincles («Olives en factura sense factura», per setmana), des de la factura («Olives
   d'aquesta factura», `olivesFacturaHTML`/`obreVinculaOlives`, que també deixa triar les de
   l'Excel: la Perla d'abril té la #38) i des de la compra d'olives (`#oc_fact`). Una factura amb
-  olives compta com a «amb compra» a `facturaTeCompra`. `formOlivaCompra` ha de conservar `fact`.
-- **Factures per revisar** (targeta a dalt de Factures, `revisioFacturesHTML`): les que no tenen
-  compra associada (`facturaTeCompra`: `auto` + `srcType` de compra + la compra existeix) i les
-  que tenen més pagaments (també previstos) que import. «Està bé» desa `f.okSenseCompra` o
-  `f.okPagament={pagat,imp}`; aquest darrer torna a avisar si canvien els pagaments o l'import.
+  olives. `formOlivaCompra` ha de conservar `fact`.
+- La targeta «Per revisar» de Factures (sense compra / pagaments de més) es va treure el 13-12-2026
+  quan el Jaume va acabar la revisió. A les factures hi poden quedar els camps `okSenseCompra` i
+  `okPagament`: ja no els llegeix res.
 - **Personal** (Més → «Personal», `vPersonal`): la fitxa del treballador és **només el nom**
   (`S.personal`, global); el Jaume no vol res més al formulari. **El cost surt del que ja està
   apuntat i vinculat** (`pecesPersonal`): línies del dia (Fp/FpL/Despeses) i d'«efectiu utilitzat»
