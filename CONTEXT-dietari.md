@@ -383,12 +383,16 @@ La lògica va lligada al **rol**, no al nom → reanomenar és segur, esborrar t
   `f.okPagament={pagat,imp}`; aquest darrer torna a avisar si canvien els pagaments o l'import.
 - **Personal** (Més → «Personal», `vPersonal`): fitxes globals a `S.personal`
   `{id, nom, ss, salari, paga:'dia'|'banc', bancDes, alta, baixa, obs}` (alta/baixa/bancDes són
-  'AAAA-MM'). Cost del mes = SS + salari (`costPersMes`); un import diferent per a un mes concret
-  es desa a `Y().personalMes[id][mes]`. Si cobra pel banc (`persBancMes`: `paga==='banc'` i a
-  partir de `bancDes`), «Apunta» crea un moviment del Banc «Nòmina (nom)» a **Despeses cc** amb
-  `srcNomina:{pid,mes}`, i **aquell apunt mana** sobre el salari del mes (editar-lo o esborrar-lo
-  al Banc es reflecteix aquí). `formCC` conserva `srcNomina`. La quota SS **no** genera cap apunt:
-  el Jaume la segueix apuntant al Banc com abans; aquí només compta per al cost.
+  'AAAA-MM'). **El cost surt del que ja està apuntat i vinculat al treballador** (`pecesPersonal`):
+  línies del dia (Fp/FpL/Despeses) i d'«efectiu utilitzat» de la setmana (`caixaSet`) amb
+  `pers`=id, i moviments del Banc amb `pers`/`persTipus` ('ss'|'nomina')/`persMes`
+  (`ccPersInfo`; les nòmines antigues només porten `srcNomina:{pid,mes}`). El desplegable «qui ho
+  ha cobrat?» (`persRowHTML`, `bindPersAuto`) surt a les línies quan el concepte encaixa amb
+  `RX_SALARI` o ja té treballador; al formulari del Banc hi ha Treballador + Què és + De quin mes.
+  A la pestanya, les quotes SS del banc (`RX_SS` o vinculades) i els salaris apuntats tenen el seu
+  desplegable (`assignaPeca`). Prioritat a `costPersMes`: vinculat > a mà
+  (`Y().personalMes[id][mes]`) > fitxa (surt en gris). Si cobra pel banc (`persBancMes`), «Apunta»
+  crea «Nòmina (nom)» a **Despeses cc** ja vinculat. Res d'això no mou cap total del dietari.
 - **Factures**: pagaments múltiples amb forma de pagament i apunt al banc opcional; conversió de
   factura normal a compra.
 - **Seguretat**: auditada i tancada (RLS, bucket per carpeta d'usuari, registres tancats,
