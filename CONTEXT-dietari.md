@@ -391,9 +391,12 @@ La lògica va lligada al **rol**, no al nom → reanomenar és segur, esborrar t
   ha Treballador + Què és + De quin mes. La llista «Quotes SS al banc» només agafa el concepte
   **«Quota SS»** (`RX_SS`) o el que ja està vinculat com a SS: el Jaume no vol TGSS, autònoms ni
   altres noms semblants, que són altres coses. Res d'això no mou cap total del dietari.
-  **Només compta des de desembre del 2026** (`PERS_DES`, `persMesOk`, `persDataOk` amb la regla del
-  dimecres): abans d'aquest mes no hi ha cost, ni llistes, ni desplegables al dia, a la setmana o al
-  Banc (si un apunt ja està vinculat, el desplegable sí que surt).
+  **Els salaris només compten des de desembre del 2026** (`PERS_DES`, `persMesOk`, `persDataOk`
+  amb la regla del dimecres): fins llavors tots cobraven el mateix i no han de pesar a la
+  comparació. Abans de desembre no hi ha desplegable de salari al dia ni a la setmana, i les línies
+  i nòmines de salari no compten. **Les quotes SS compten tot l'any** (ja estaven ben imputades) i el
+  camp de treballador del Banc surt sempre. «Compara treballadors» (`comparaPersHTML`, `ctx.cmpPers`,
+  `ctx.cmpMes`) compara SS, salari, total, mitjana i % entre els treballadors triats.
 - **Factures**: pagaments múltiples amb forma de pagament i apunt al banc opcional; conversió de
   factura normal a compra.
 - **Seguretat**: auditada i tancada (RLS, bucket per carpeta d'usuari, registres tancats,

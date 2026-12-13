@@ -2137,7 +2137,7 @@ function formCC(m){
       <div><label>Estat</label><select id="c_est">${CC_ESTATS.map(c=>`<option ${c===m.estat?'selected':''}>${c}</option>`).join('')}</select></div>
     </div>
     <button id="c_addcat" class="small" style="margin:-4px 0 8px">+ categoria nova</button>
-    ${personal().length&&(ccPersInfo(m)||persDataOk(m.data||dataDefecte()))?(()=>{const inf=ccPersInfo(m)||{};const tip=inf.tipus||(RX_SALARI.test(m.concepte||'')&&!RX_SS.test(m.concepte||'')?'nomina':'ss');
+    ${personal().length?(()=>{const inf=ccPersInfo(m)||{};const tip=inf.tipus||(RX_SALARI.test(m.concepte||'')&&!RX_SS.test(m.concepte||'')?'nomina':'ss');
       const mesP=inf.mes!=null?inf.mes:mesDeIso(m.data||dataDefecte());
       return `<label>Treballador (quota SS o nòmina)</label><select id="c_pers">${persOptsHTML(inf.pid||'','— cap —')}</select>
       <div class="row2" id="c_persbox" style="${inf.pid?'':'display:none'}">
@@ -2527,8 +2527,9 @@ function persOptsHTML(val,buit){
   return `<option value="">${buit||'— qui ho ha cobrat? —'}</option>`+personal().map(p=>`<option value="${p.id}" ${p.id===val?'selected':''}>${esc(p.nom)}</option>`).join('')+
     (val&&!personal().some(p=>p.id===val)?`<option value="${esc(val)}" selected>(treballador esborrat)</option>`:'');
 }
-/* Personal només compta a partir de desembre del 2026 (decisió del Jaume): abans, ni cost ni
-   desplegables. Els mesos es compten com a la resta de l'app (setmana pel dimecres). */
+/* Els SALARIS només compten a partir de desembre del 2026 (decisió del Jaume): fins llavors tots
+   cobraven el mateix i no han de pesar a la comparació. Les quotes SS compten tot l'any. Els mesos
+   es compten com a la resta de l'app (setmana pel dimecres). */
 const PERS_DES='2026-12';
 function persMesOk(any,mes){return String(any)+'-'+String(mes+1).padStart(2,'0')>=PERS_DES;}
 function persDataOk(ds){if(!ds)return true;const w=setmanaDe(ds), a=w[2].slice(0,4);return persMesOk(a,mesSetmanaEf(w[0],a));}
@@ -2566,7 +2567,8 @@ function pecesPersonal(){
   (Y().cc||[]).forEach(m=>{
     if(!m.data||m.estat==='Cancelat')return;
     const inf=ccPersInfo(m);
-    if(!persMesOk(S.activeYear,inf?inf.mes:mesDeIso(m.data)))return;
+    const esSS=inf?inf.tipus==='ss':RX_SS.test(m.concepte||'');
+    if(!esSS&&!persMesOk(S.activeYear,inf?inf.mes:mesDeIso(m.data)))return;
     if(inf){out.push({pid:inf.pid,mes:inf.mes,tipus:inf.tipus==='nomina'?'salari':'ss',ccTipus:inf.tipus,imp:num(m.debe),font:'banc',data:m.data,desc:m.concepte||ccCatNom(m),ref:m.id});return;}
     if(RX_SS.test(m.concepte||'')||RX_SALARI.test(m.concepte||''))
       out.push({pid:'',mes:mesDeIso(m.data),tipus:RX_SS.test(m.concepte||'')?'ss':'salari',ccTipus:RX_SS.test(m.concepte||'')?'ss':'nomina',imp:num(m.debe),font:'banc',data:m.data,desc:m.concepte||ccCatNom(m),ref:m.id});
@@ -2590,7 +2592,7 @@ function costPersMes(p,mes,peces){
 function mesosPersonal(){
   const h=hui(), a=S.activeYear;
   const fins=h.slice(0,4)===a?mesDeIso(h):(h.slice(0,4)>a?11:-1);
-  return Array.from({length:fins+1},(_,i)=>i).filter(m=>persMesOk(a,m));
+  return Array.from({length:fins+1},(_,i)=>i);
 }
 const FONT_PECA={dia:'dia a dia',setm:'efectiu de la setmana',banc:'banc'};
 /* Llista de peces amb el desplegable de treballador al costat */
@@ -2602,11 +2604,10 @@ function llistaPecesHTML(peces,tipusCC){
 function vPersonal(){
   let h='<h2>Personal</h2>';
   const ps=personal();
-  h+='<p class="muted" style="margin:0 0 10px">A partir de desembre del 2026. El cost de cada treballador surt del que ja tens apuntat: les línies de salari del dia a dia o de l\'efectiu de la setmana, i les quotes SS i nòmines del Banc. A cada lloc hi ha un desplegable per dir de qui és.</p>';
+  h+='<p class="muted" style="margin:0 0 10px">Els salaris compten a partir de desembre del 2026 (abans tots cobraven el mateix); les quotes SS, tot l\'any. El cost de cada treballador surt del que ja tens apuntat: les línies de salari del dia a dia o de l\'efectiu de la setmana, i les quotes SS i nòmines del Banc. A cada lloc hi ha un desplegable per dir de qui és.</p>';
   if(esHistoric())return h+'<div class="card muted">Els anys històrics no tenen detall de personal. Canvia a l\'any 2026 o posterior.</div>';
   const peces=pecesPersonal();
   const mesos=mesosPersonal();
-  if(!mesos.length&&S.activeYear<PERS_DES.slice(0,4))h+='<div class="warn">El personal es comptabilitza a partir de desembre del 2026. Canvia a l\'any 2026 o posterior.</div>';
   const anyPers=p=>r2(mesos.reduce((s,m)=>s+costPersMes(p,m,peces).total,0));
   h+='<div class="card"><h3>Treballadors</h3>';
   if(!ps.length)h+='<div class="muted">Encara no hi ha cap treballador. Crea\'n un amb el botó de sota.</div>';
