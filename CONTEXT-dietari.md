@@ -373,6 +373,14 @@ La lògica va lligada al **rol**, no al nom → reanomenar és segur, esborrar t
   compra associada (`facturaTeCompra`: `auto` + `srcType` de compra + la compra existeix) i les
   que tenen més pagaments (també previstos) que import. «Està bé» desa `f.okSenseCompra` o
   `f.okPagament={pagat,imp}`; aquest darrer torna a avisar si canvien els pagaments o l'import.
+- **Personal** (Més → «Personal», `vPersonal`): fitxes globals a `S.personal`
+  `{id, nom, ss, salari, paga:'dia'|'banc', bancDes, alta, baixa, obs}` (alta/baixa/bancDes són
+  'AAAA-MM'). Cost del mes = SS + salari (`costPersMes`); un import diferent per a un mes concret
+  es desa a `Y().personalMes[id][mes]`. Si cobra pel banc (`persBancMes`: `paga==='banc'` i a
+  partir de `bancDes`), «Apunta» crea un moviment del Banc «Nòmina (nom)» a **Despeses cc** amb
+  `srcNomina:{pid,mes}`, i **aquell apunt mana** sobre el salari del mes (editar-lo o esborrar-lo
+  al Banc es reflecteix aquí). `formCC` conserva `srcNomina`. La quota SS **no** genera cap apunt:
+  el Jaume la segueix apuntant al Banc com abans; aquí només compta per al cost.
 - **Factures**: pagaments múltiples amb forma de pagament i apunt al banc opcional; conversió de
   factura normal a compra.
 - **Seguretat**: auditada i tancada (RLS, bucket per carpeta d'usuari, registres tancats,

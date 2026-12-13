@@ -273,7 +273,7 @@ const MESOS=['gener','febrer','març','abril','maig','juny','juliol','agost','se
 const DIES=['Dl','Dt','Dc','Dj','Dv','Ds'];
 let S=null;
 
-function anyBuit(){return {dies:{},tanc:{},cc:[],factures:[],bacalla:[],olivesCat:[],olivesCompres:[],conserva:[],altres:[],comTpvMes:{},caixaMes:{},caixaSet:{},setmMes:{},pvProd:{},factorConserva:1.114};}
+function anyBuit(){return {dies:{},tanc:{},cc:[],factures:[],bacalla:[],olivesCat:[],olivesCompres:[],conserva:[],altres:[],comTpvMes:{},caixaMes:{},caixaSet:{},setmMes:{},pvProd:{},personalMes:{},factorConserva:1.114};}
 function estatBuit(){const y=String(new Date().getFullYear()); const s={activeYear:y,years:{}}; s.years[y]=anyBuit(); return s;}
 
 /* --- memòria cau local (per treballar sense connexió) --- */
@@ -1271,7 +1271,7 @@ function ingresTpvBancMes(mes){const c=ccCatByRole('tpv');if(!c)return 0;return 
 /* ================= NAVEGACIÓ ================= */
 let vista='avui'; let ctx={};
 const $=s=>document.querySelector(s);
-const VISTES={avui:vAvui,dietari:vDietari,tancament:vTancament,cc:vCC,factures:vFactures,mes:vMes,compres:vCompres,desglossament:vDesglossament,resumAnual:vResumAnual,copia:vCopia,config:vConfig,vincles:vVincles};
+const VISTES={avui:vAvui,dietari:vDietari,tancament:vTancament,cc:vCC,factures:vFactures,mes:vMes,compres:vCompres,desglossament:vDesglossament,resumAnual:vResumAnual,copia:vCopia,config:vConfig,vincles:vVincles,personal:vPersonal};
 /* ---- On eres l'última vegada ----
    Desar qualsevol cosa refà la pàgina sencera, i abans això et deixava sempre a dalt de tot.
    Ara la posició es guarda a sessionStorage: aguanta els refrescos de la pestanya, però obrint
@@ -1304,7 +1304,7 @@ document.getElementById('nav').addEventListener('click',e=>{
 function render(opts){
   const o=opts||{}, y=o.y!=null?o.y:window.scrollY;
   document.querySelectorAll('#nav button').forEach(b=>{
-    const grup={avui:'avui',dietari:'dietari',tancament:'dietari',cc:'cc',factures:'factures',compres:'compres',mes:'mes',desglossament:'mes',resumAnual:'mes',copia:'mes',config:'mes',vincles:'mes'}[vista];
+    const grup={avui:'avui',dietari:'dietari',tancament:'dietari',cc:'cc',factures:'factures',compres:'compres',mes:'mes',desglossament:'mes',resumAnual:'mes',copia:'mes',config:'mes',vincles:'mes',personal:'mes'}[vista];
     b.classList.toggle('on',b.dataset.v===grup);
   });
   const fab=$('#fab');
@@ -2162,6 +2162,7 @@ function formCC(m){
         debe:numOrNull(el.querySelector('#c_debe').value),haber:numOrNull(el.querySelector('#c_haber').value),
         recDia:!!m.recDia,tpvData:catId===tpvId?(el.querySelector('#c_tpvdata').value||''):'',
         srcFact:m.srcFact,srcPag:m.srcPag,   // manté el vincle amb el pagament que el va crear
+        srcNomina:m.srcNomina,               // i amb el treballador, si és una nòmina feta des de Personal
         obs:el.querySelector('#c_obs').value.trim()};
       /* Un moviment que compta a un altre any no surt a cap mes d'aquest llibre ni de l'altre */
       const anyMov=ccAnyMesDe(obj).any;
@@ -2470,10 +2471,218 @@ function formFactura(f){
   });
 }
 
+/* ================= VISTA: PERSONAL =================
+   Fitxa de cada treballador amb el que costa cada mes: quota de la Seguretat Social (es paga pel
+   banc) i salari. El salari es pot cobrar de dues maneres:
+   - 'dia': en efectiu, i s'apunta al dia a dia com fins ara. Aquí només serveix per saber el cost.
+   - 'banc': nòmina pel banc. Des d'aquí es fa l'apunt «Nòmina (nom)» al Banc, a «Despeses cc»,
+     i aquell apunt és el que mana: el salari del mes és el que diu el banc.
+   Les fitxes són globals (S.personal) perquè un treballador passa d'un any a l'altre. Els imports
+   d'un mes concret que no siguin els de la fitxa es desen a l'any: Y().personalMes[id][mes]. */
+const PAGA_PERS={dia:'Al dia a dia',banc:'Nòmina pel banc'};
+function personal(){if(!Array.isArray(S.personal))S.personal=[];return S.personal;}
+function persMesKey(mes){return S.activeYear+'-'+String(mes+1).padStart(2,'0');}
+/* Treballa aquell mes? alta/baixa són 'AAAA-MM' (opcionals) */
+function persActiuMes(p,mes){const k=persMesKey(mes);return (!p.alta||p.alta<=k)&&(!p.baixa||p.baixa>=k);}
+/* Cobra pel banc aquell mes? Abans de bancDes ('AAAA-MM') cobrava al dia a dia */
+function persBancMes(p,mes){return p.paga==='banc'&&(!p.bancDes||persMesKey(mes)>=p.bancDes);}
+function nominesPers(pid,mes){return (Y().cc||[]).filter(m=>m.srcNomina&&m.srcNomina.pid===pid&&m.srcNomina.mes===mes&&m.estat!=='Cancelat');}
+function persOverride(pid,mes){const pm=Y().personalMes||{};return (pm[pid]&&pm[pid][mes])||{};}
+function costPersMes(p,mes){
+  const o=persOverride(p.id,mes), noms=nominesPers(p.id,mes);
+  const ss=o.ss!=null?num(o.ss):num(p.ss);
+  const salari=noms.length?r2(noms.reduce((s,m)=>s+num(m.debe),0)):(o.salari!=null?num(o.salari):num(p.salari));
+  return {ss:r2(ss),salari:r2(salari),total:r2(ss+salari),nomines:noms};
+}
+function mesosPersonal(){
+  const h=hui(), a=S.activeYear;
+  const fins=h.slice(0,4)===a?mesDeIso(h):(h.slice(0,4)>a?11:-1);
+  return Array.from({length:fins+1},(_,i)=>i);
+}
+function catNomina(){return ccCatByRole('despcc')||ccCat('despcc')||ccCats()[0];}
+function vPersonal(){
+  let h='<h2>Personal</h2>';
+  const ps=personal();
+  h+='<p class="muted" style="margin:0 0 10px">El cost de cada treballador: quota de la Seguretat Social (pel banc) i salari. Si cobra al dia a dia, el salari l\'apuntes allà com sempre; si cobra la nòmina pel banc, des d\'aquí en fas l\'apunt «Nòmina (nom)» al Banc un cop al mes.</p>';
+  h+='<div class="card"><h3>Treballadors</h3>';
+  if(!ps.length)h+='<div class="muted">Encara no hi ha cap treballador. Crea\'n un amb el botó de sota.</div>';
+  ps.forEach(p=>{
+    const baixa=p.baixa&&p.baixa<hui().slice(0,7);
+    h+=`<div class="item" data-pers="${p.id}"><div><div class="t">${esc(p.nom)}${baixa?' <span class="chip cancelat">baixa</span>':''}</div>
+      <div class="s">${PAGA_PERS[p.paga]||PAGA_PERS.dia}${p.paga==='banc'&&p.bancDes?' des de '+MESOS[parseInt(p.bancDes.slice(5))-1]+' '+p.bancDes.slice(0,4):''} · SS <span class="n">${eur(num(p.ss))}</span> · salari <span class="n">${eur(num(p.salari))}</span></div></div>
+      <div class="imp">${eur(r2(num(p.ss)+num(p.salari)))}<div class="muted" style="text-align:right">/mes</div></div></div>`;
+  });
+  h+='<button class="primary" id="pers_nou" type="button" style="margin-top:8px">+ Treballador</button></div>';
+  if(esHistoric()){
+    return h+'<div class="card muted">Els anys històrics no tenen detall mensual de personal. Canvia a l\'any 2026 o posterior.</div>';
+  }
+  /* Nòmines pel banc del mes en curs (o del que triïs) */
+  const banc=ps.filter(p=>p.paga==='banc');
+  const mesos=mesosPersonal();
+  if(banc.length&&mesos.length){
+    const mN=ctx.mesN!=null&&mesos.includes(ctx.mesN)?ctx.mesN:mesos[mesos.length-1];
+    h+=`<div class="card"><h3>Nòmines pel banc</h3>
+      <div class="monthbar"><button type="button" id="pn_prev" ${mN<=mesos[0]?'disabled':''}>‹</button><div class="m">${capMes(mN)} ${S.activeYear}</div><button type="button" id="pn_next" ${mN>=mesos[mesos.length-1]?'disabled':''}>›</button></div>`;
+    banc.filter(p=>persActiuMes(p,mN)&&persBancMes(p,mN)).forEach(p=>{
+      const c=costPersMes(p,mN);
+      h+=c.nomines.length
+        ?`<div class="item" data-ccnom="${c.nomines[0].id}"><div><div class="t">${esc(p.nom)}</div><div class="s">Apuntada al banc el ${c.nomines.map(m=>dataCA(m.data)).join(', ')} <span class="chip pagat">feta</span></div></div><div class="imp">${eur(c.salari)}</div></div>`
+        :`<div class="item" style="cursor:default"><div><div class="t">${esc(p.nom)}</div><div class="s">Nòmina de ${MESOS[mN]} encara no apuntada</div></div><button class="small primary" type="button" data-nomina="${p.id}|${mN}">Apunta ${eur(c.salari)}</button></div>`;
+    });
+    h+='</div>';
+  }
+  /* Cost mes a mes */
+  if(ps.length&&mesos.length){
+    const cols=ps.filter(p=>mesos.some(m=>persActiuMes(p,m)));
+    h+=`<div class="card"><h3>Cost per mes · ${S.activeYear}</h3><p class="muted" style="margin:0 0 6px">Toca una xifra per canviar la SS o el salari d'aquell mes${banc.length?' o apuntar-ne la nòmina':''}.</p><div class="scrollx"><table><thead><tr><th>Mes</th>${cols.map(p=>`<th class="n">${esc(p.nom)}</th>`).join('')}<th class="n">Total</th></tr></thead><tbody>`;
+    const tot={}; let totAll=0;
+    mesos.forEach(m=>{
+      let fila=0;
+      h+=`<tr><td>${capMes(m)}</td>`+cols.map(p=>{
+        if(!persActiuMes(p,m))return '<td class="n muted">—</td>';
+        const c=costPersMes(p,m); fila+=c.total; tot[p.id]=(tot[p.id]||0)+c.total;
+        const pend=persBancMes(p,m)&&!c.nomines.length;
+        return `<td class="n clickable" data-persmes="${p.id}|${m}" title="SS ${eur(c.ss)} · salari ${eur(c.salari)}">${eur(c.total)}${pend?' <span class="pend" title="Nòmina no apuntada al banc">·</span>':''}</td>`;
+      }).join('')+`<td class="n"><b>${eur(r2(fila))}</b></td></tr>`;
+      totAll+=fila;
+    });
+    h+=`<tr class="total"><td>Total</td>${cols.map(p=>`<td class="n">${eur(r2(tot[p.id]||0))}</td>`).join('')}<td class="n">${eur(r2(totAll))}</td></tr></tbody></table></div>`;
+    /* Repartiment de l'any per concepte */
+    let tSS=0,tSal=0;
+    cols.forEach(p=>mesos.forEach(m=>{if(persActiuMes(p,m)){const c=costPersMes(p,m);tSS+=c.ss;tSal+=c.salari;}}));
+    h+=kpiGrid([['Seguretat Social',eur(r2(tSS))],['Salaris',eur(r2(tSal))]]);
+    if(banc.length)h+='<p class="muted" style="margin:8px 0 0">Un punt taronja vol dir que la nòmina d\'aquell mes encara no és al banc.</p>';
+    h+='</div>';
+  }
+  return h;
+}
+function bindPersonal(){
+  const nou=$('#pers_nou'); if(nou)nou.addEventListener('click',()=>formTreballador());
+  document.querySelectorAll('[data-pers]').forEach(el=>el.addEventListener('click',()=>{
+    const p=personal().find(x=>x.id===el.dataset.pers); if(p)formTreballador(p);
+  }));
+  document.querySelectorAll('[data-persmes]').forEach(el=>el.addEventListener('click',()=>{
+    const [pid,m]=el.dataset.persmes.split('|'); const p=personal().find(x=>x.id===pid);
+    if(p)formPersonaMes(p,parseInt(m));
+  }));
+  document.querySelectorAll('[data-nomina]').forEach(b=>b.addEventListener('click',()=>{
+    const [pid,m]=b.dataset.nomina.split('|'); const p=personal().find(x=>x.id===pid);
+    if(p)formNomina(p,parseInt(m));
+  }));
+  document.querySelectorAll('[data-ccnom]').forEach(el=>el.addEventListener('click',()=>{
+    const m=Y().cc.find(x=>x.id===el.dataset.ccnom); if(m)formCC(m);
+  }));
+  const mesos=mesosPersonal();
+  const mN=ctx.mesN!=null&&mesos.includes(ctx.mesN)?ctx.mesN:mesos[mesos.length-1];
+  const pr=$('#pn_prev'), nx=$('#pn_next');
+  if(pr)pr.addEventListener('click',()=>{ctx.mesN=mN-1;render();});
+  if(nx)nx.addEventListener('click',()=>{ctx.mesN=mN+1;render();});
+}
+function formTreballador(p){
+  const nou=!p; p=p||{nom:'',ss:'',salari:'',paga:'dia',alta:'',baixa:'',obs:''};
+  modal(mTitle(nou?'Nou treballador':'Fitxa de '+p.nom)+`
+    <label>Nom</label><input id="pe_nom" value="${esc(p.nom)}" placeholder="Nom del treballador">
+    <div class="row2">
+      <div><label>Quota SS al mes (banc)</label><input id="pe_ss" class="num" inputmode="decimal" value="${p.ss??''}"></div>
+      <div><label>Salari al mes</label><input id="pe_sal" class="num" inputmode="decimal" value="${p.salari??''}"></div>
+    </div>
+    <label>Com cobra el salari</label>
+    <select id="pe_paga">${Object.keys(PAGA_PERS).map(k=>`<option value="${k}" ${k===(p.paga||'dia')?'selected':''}>${PAGA_PERS[k]}</option>`).join('')}</select>
+    <div id="pe_desbox" style="${p.paga==='banc'?'':'display:none'}"><label>Cobra pel banc des de (mes)</label><input type="month" id="pe_des" value="${p.bancDes||hui().slice(0,7)}"></div>
+    <p class="muted" style="margin:4px 0">«Al dia a dia»: el salari l'apuntes al dietari com fins ara. «Nòmina pel banc»: cada mes en fas l'apunt «Nòmina ${esc(p.nom||'(nom)')}» al Banc des d'aquesta pestanya.</p>
+    <div class="row2">
+      <div><label>Alta (mes, opcional)</label><input type="month" id="pe_alta" value="${p.alta||''}"></div>
+      <div><label>Baixa (mes, opcional)</label><input type="month" id="pe_baixa" value="${p.baixa||''}"></div>
+    </div>
+    <label>Observacions</label><textarea id="pe_obs">${esc(p.obs||'')}</textarea>
+    <button class="primary" id="pe_desa" type="button">Desa</button>
+    ${nou?'':'<button class="danger" id="pe_del" type="button" style="width:100%;margin-top:8px">Elimina la fitxa</button>'}
+  `,el=>{
+    el.querySelector('#pe_paga').addEventListener('change',e=>{el.querySelector('#pe_desbox').style.display=e.target.value==='banc'?'':'none';});
+    el.querySelector('#pe_desa').addEventListener('click',()=>{
+      const nom=el.querySelector('#pe_nom').value.trim();
+      if(!nom){alert('Falta el nom.');return;}
+      const alta=el.querySelector('#pe_alta').value, baixa=el.querySelector('#pe_baixa').value;
+      if(alta&&baixa&&baixa<alta){alert('La baixa no pot ser abans de l\'alta.');return;}
+      const obj=Object.assign({},p,{id:p.id||uid(),nom,ss:numOrNull(el.querySelector('#pe_ss').value),
+        salari:numOrNull(el.querySelector('#pe_sal').value),paga:el.querySelector('#pe_paga').value,
+        alta,baixa,obs:el.querySelector('#pe_obs').value.trim()});
+      obj.bancDes=obj.paga==='banc'?(el.querySelector('#pe_des').value||hui().slice(0,7)):'';
+      if(nou)S.personal=[...personal(),obj];
+      else S.personal=personal().map(x=>x.id===p.id?obj:x);
+      save();tancaModal();render();
+    });
+    const del=el.querySelector('#pe_del');
+    if(del)del.addEventListener('click',()=>{
+      if(!confirm('Eliminar la fitxa de '+p.nom+'?\n\nLes nòmines ja apuntades al Banc es queden on són.'))return;
+      S.personal=personal().filter(x=>x.id!==p.id);
+      Object.values(S.years||{}).forEach(y=>{if(y.personalMes)delete y.personalMes[p.id];});
+      save();tancaModal();render();
+    });
+  });
+}
+/* Imports d'un mes concret. Buit = el de la fitxa. Amb nòmina al banc, el salari és el de l'apunt. */
+function formPersonaMes(p,mes){
+  const o=persOverride(p.id,mes), c=costPersMes(p,mes), banc=persBancMes(p,mes)||c.nomines.length>0;
+  modal(mTitle(p.nom+' · '+capMes(mes)+' '+S.activeYear)+`
+    <div class="row2">
+      <div><label>Quota SS</label><input id="pm_ss" class="num" inputmode="decimal" value="${o.ss??''}" placeholder="${num(p.ss)}"></div>
+      <div><label>Salari</label><input id="pm_sal" class="num" inputmode="decimal" value="${c.nomines.length?c.salari:(o.salari??'')}" placeholder="${num(p.salari)}" ${c.nomines.length?'disabled':''}></div>
+    </div>
+    <p class="muted" style="margin:4px 0">Deixa-ho buit per fer servir l'import de la fitxa (${eur(num(p.ss))} i ${eur(num(p.salari))}).${c.nomines.length?' El salari surt de la nòmina apuntada al banc: per canviar-lo, obre l\'apunt.':''}</p>
+    <button class="primary" id="pm_desa" type="button">Desa</button>
+    ${banc?(c.nomines.length
+      ?c.nomines.map(m=>`<button type="button" data-obrecc="${m.id}" style="width:100%;margin-top:8px">Obre l'apunt del banc (${dataCA(m.data)} · ${eur(num(m.debe))})</button>`).join('')
+      :`<button type="button" id="pm_nom" style="width:100%;margin-top:8px">Apunta la nòmina de ${MESOS[mes]} al banc</button>`):''}
+  `,el=>{
+    el.querySelector('#pm_desa').addEventListener('click',()=>{
+      const ss=numOrNull(el.querySelector('#pm_ss').value);
+      const sal=c.nomines.length?null:numOrNull(el.querySelector('#pm_sal').value);
+      const pm=Object.assign({},Y().personalMes||{});
+      const per=Object.assign({},pm[p.id]||{});
+      const reg={}; if(ss!=null)reg.ss=ss; if(sal!=null)reg.salari=sal;
+      if(Object.keys(reg).length)per[mes]=reg; else delete per[mes];
+      if(Object.keys(per).length)pm[p.id]=per; else delete pm[p.id];
+      Y().personalMes=pm; save();tancaModal();render();
+    });
+    el.querySelectorAll('[data-obrecc]').forEach(b=>b.addEventListener('click',()=>{
+      const m=Y().cc.find(x=>x.id===b.dataset.obrecc); tancaModal(); if(m)formCC(m);
+    }));
+    const bn=el.querySelector('#pm_nom'); if(bn)bn.addEventListener('click',()=>{tancaModal();formNomina(p,mes);});
+  });
+}
+/* Apunt «Nòmina (nom)» al Banc, a «Despeses cc» (és una despesa que surt del compte corrent, com
+   abans ho era al dia a dia). srcNomina el lliga amb el treballador i el mes de la nòmina. */
+function formNomina(p,mes){
+  const o=persOverride(p.id,mes);
+  const imp=o.salari!=null?num(o.salari):num(p.salari);
+  const fi=new Date(Date.UTC(parseInt(S.activeYear),mes+1,0)).toISOString().slice(0,10);
+  const dataDef=hui()<fi&&hui().slice(0,7)===fi.slice(0,7)?hui():fi;
+  modal(mTitle('Nòmina '+p.nom)+`
+    <p class="muted" style="margin:0 0 6px">Nòmina de ${MESOS[mes]} del ${S.activeYear}. Es crea un moviment al Banc «Nòmina ${esc(p.nom)}» a la categoria «${esc(catNomina().nom)}».</p>
+    <div class="row2">
+      <div><label>Data del càrrec</label><input type="date" id="no_data" value="${dataDef}"></div>
+      <div><label>Import</label><input id="no_imp" class="num" inputmode="decimal" value="${imp||''}"></div>
+    </div>
+    <button class="primary" id="no_desa" type="button">Apunta al banc</button>
+  `,el=>{
+    el.querySelector('#no_desa').addEventListener('click',()=>{
+      const data=el.querySelector('#no_data').value, v=numOrNull(el.querySelector('#no_imp').value);
+      if(!data){alert('Falta la data.');return;}
+      if(!v||v<=0){alert('Falta l\'import.');return;}
+      if(nominesPers(p.id,mes).length&&!confirm('La nòmina de '+MESOS[mes]+' de '+p.nom+' ja és al banc. Vols afegir-ne una altra?'))return;
+      if(data.slice(0,4)!==S.activeYear&&!confirm('Aquesta data és de l\'any '+data.slice(0,4)+' i ara tens obert el '+S.activeYear+'.\n\nDesat aquí no sumarà a cap mes. Vols desar-lo igualment?'))return;
+      const mov={id:uid(),data,concepte:'Nòmina '+p.nom,catId:catNomina().id,estat:'Pagat',
+        debe:v,haber:null,recDia:false,tpvData:'',obs:'',srcNomina:{pid:p.id,mes}};
+      Y().cc=[...Y().cc,mov]; save();tancaModal();render();
+    });
+  });
+}
+
 /* ================= VISTA: MÉS (menú) ================= */
 function vMes(){
   const its=[['desglossament','▤','Desglossament de l\'any'],['exporta','⇩','Exporta a Excel (.xlsx)'],
-    ['vincles','⇄','Vincles compres i factures'],
+    ['personal','☺','Personal'],['vincles','⇄','Vincles compres i factures'],
     ['copia','⛃','Còpia de seguretat (JSON)'],['config','⚙','Configuració i anys']];
   return '<h2>Més</h2><div class="card tight menu">'+its.map(([v,ic,t])=>
     `<div class="item" data-go="${v}"><div class="t"><span class="ic">${ic}</span>${t}</div><div class="muted">›</div></div>`).join('')+'</div>';
@@ -4310,7 +4519,7 @@ document.addEventListener('keydown',e=>{
 function bindVista(){
   ({avui:bindAvui,dietari:bindDietari,tancament:bindTancament,cc:bindCC,factures:bindFactures,
     mes:bindMes,compres:bindCompres,copia:bindCopia,config:bindConfig,desglossament:bindDesglossament,
-    resumAnual:bindDietari,vincles:bindVincles}[vista]||(()=>{}))();
+    resumAnual:bindDietari,vincles:bindVincles,personal:bindPersonal}[vista]||(()=>{}))();
 }
 aplicaPrivat();   // abans de res: si ho vas deixar amagat, ha d'arrencar amagat
 arrenca();
