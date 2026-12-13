@@ -3404,23 +3404,10 @@ function bacAny(any){
 function bacAnysHTML(){
   const anys=[...new Set(Object.keys(BAC_HIST).concat(Object.keys(S.years)))].sort().filter(a=>bacAny(a));
   if(!anys.length)return '';
-  const f=(v,d)=>v.toLocaleString('ca-ES',{minimumFractionDigits:d,maximumFractionDigits:d});
-  const vari=(act,ant,d,bo)=>{
-    if(!ant)return '<td class="n muted">—</td>';
-    const x=act-ant,pct=100*x/ant,s=x>=0?'+':'−';
-    return `<td class="n ${(x>=0)===bo?'pos':'neg'}">${s}${f(Math.abs(x),d)}<div class="muted" style="font-size:.72rem">${s}${f(Math.abs(pct),1)} %</div></td>`;
-  };
-  const files=anys.map((a,i,arr)=>{
-    const k=bacAny(a),pm=k.tot/k.kg,pa=i?bacAny(arr[i-1]):null;
-    return `<tr${a===S.activeYear?' class="total"':''}><td>${a}${a===hui().slice(0,4)?' <span class="muted">(fins avui)</span>':''}</td>`+
-      `<td class="n">${f(k.kg,0)}</td>${vari(k.kg,pa&&pa.kg,0,true)}`+
-      `<td class="n">${f(pm,2)}</td>${vari(pm,pa&&pa.tot/pa.kg,2,false)}`+
-      `<td class="n"><b>${eur0(k.tot)}</b></td>${vari(k.tot,pa&&pa.tot,0,false)}</tr>`;
-  });
-  return '<div class="card"><h3>Bacallà per any</h3><div class="scrollx"><table><thead><tr><th>Any</th>'+
-    '<th class="n">Kg</th><th class="n">Var.</th><th class="n">Preu mitjà €/kg</th><th class="n">Var.</th><th class="n">Total</th><th class="n">Var.</th></tr></thead><tbody>'+
-    files.join('')+'</tbody></table></div>'+
-    '<p class="muted" style="margin:8px 2px 0">Preu mitjà = total gastat / kg, amb IVA. La variació és respecte a l\'any anterior. Del 2003 al 2025 són els totals de l\'Excel; d\'ençà, la suma de les compres de bacallà.</p></div>';
+  return anysCmpHTML({titol:'Bacallà per any',clau:'cmpBac',anys:anys,
+    dades:a=>{const k=bacAny(a);return [k.kg,k.tot/k.kg,k.tot];},
+    cols:[{t:'Kg',d:0},{t:'Preu mitjà €/kg',d:2,menysBo:true},{t:'Total',eur:true,d:0,b:true,menysBo:true}],
+    nota:'Preu mitjà = total gastat / kg, amb IVA. Del 2003 al 2025 són els totals de l\'Excel; d\'ençà, la suma de les compres de bacallà.'});
 }
 function vBacalla(){return vCompra('bacalla');}
 function vConserva(){return vCompra('conserva');}
@@ -3969,27 +3956,34 @@ function olKgAny(any){
 function olKgAnysHTML(){
   const anys=[...new Set(Object.keys(OL_KG_HIST).concat(Object.keys(S.years)))].sort().filter(a=>olKgAny(a));
   if(!anys.length)return '';
-  const kg=v=>v.toLocaleString('ca-ES',{maximumFractionDigits:1});
-  const vari=(act,ant)=>{
-    if(ant==null||!ant)return '<td class="n muted">—</td>';
-    const d=r2(act-ant),pct=100*d/ant;
-    return `<td class="n ${d>=0?'pos':'neg'}">${d>=0?'+':'−'}${kg(Math.abs(d))}<div class="muted" style="font-size:.72rem">${d>=0?'+':'−'}${Math.abs(pct).toLocaleString('ca-ES',{minimumFractionDigits:1,maximumFractionDigits:1})} %</div></td>`;
-  };
-  let ant=null;
-  const files=anys.map(a=>{
-    const k=olKgAny(a),tot=r2(k.granel+k.llaunes);
-    const fila=`<tr${a===S.activeYear?' class="total"':''}><td>${a}${a===hui().slice(0,4)?' <span class="muted">(fins avui)</span>':''}</td>`+
-      `<td class="n">${kg(k.granel)}</td>${vari(k.granel,ant&&ant.granel)}`+
-      `<td class="n">${kg(k.llaunes)}</td>${vari(k.llaunes,ant&&ant.llaunes)}`+
-      `<td class="n"><b>${kg(tot)}</b></td>${vari(tot,ant&&ant.tot)}</tr>`;
-    ant={granel:k.granel,llaunes:k.llaunes,tot:tot};
-    return fila;
-  });
-  return '<div class="card"><h3>Quilos per any</h3><div class="scrollx"><table><thead><tr><th>Any</th>'+
-    '<th class="n">Kg granel</th><th class="n">Var.</th><th class="n">Kg llaunes</th><th class="n">Var.</th><th class="n">Total</th><th class="n">Var.</th></tr></thead><tbody>'+
-    files.join('')+'</tbody></table></div>'+
-    '<p class="muted" style="margin:8px 2px 0">La variació és respecte a l\'any anterior. Del 2020 al 2025 són els totals de l\'Excel; d\'ençà, la suma de les compres d\'olives.</p></div>';
+  return anysCmpHTML({titol:'Quilos per any',clau:'cmpOl',anys:anys,
+    dades:a=>{const k=olKgAny(a);return [k.granel,k.llaunes,r2(k.granel+k.llaunes)];},
+    cols:[{t:'Kg granel',d:1},{t:'Kg llaunes',d:1},{t:'Total',d:1,b:true}],
+    nota:'Del 2020 al 2025 són els totals de l\'Excel; d\'ençà, la suma de les compres d\'olives.'});
 }
+/* Taula d'un valor per any amb un selector «Compara amb»: sense any triat no hi ha variació; amb un
+   any triat, cada fila mostra la diferència (i el %) respecte a aquell any. clau = on es guarda a ctx. */
+function anysCmpHTML(o){
+  const ref=o.anys.includes(ctx[o.clau])?ctx[o.clau]:'';
+  const rv=ref?o.dades(ref):null;
+  const f=(v,d)=>v.toLocaleString('ca-ES',{minimumFractionDigits:d===2?2:0,maximumFractionDigits:d});
+  const vari=(v,r,c)=>{
+    if(!r)return '<td class="n muted">—</td>';
+    const x=v-r,s=x>=0?'+':'−',bo=c.menysBo?x<=0:x>=0;
+    return `<td class="n ${bo?'pos':'neg'}">${s}${f(Math.abs(x),c.d)}<div class="muted" style="font-size:.72rem">${s}${Math.abs(100*x/r).toLocaleString('ca-ES',{minimumFractionDigits:1,maximumFractionDigits:1})} %</div></td>`;
+  };
+  const sel=`<select data-cmpany="${o.clau}" style="width:auto"><option value="">Compara amb…</option>${o.anys.map(a=>`<option value="${a}"${a===ref?' selected':''}>Compara amb ${a}</option>`).join('')}</select>`;
+  const th='<th>Any</th>'+o.cols.map(c=>`<th class="n">${c.t}</th>`+(ref?'<th class="n">Var.</th>':'')).join('');
+  const files=o.anys.map(a=>{
+    const v=o.dades(a),esRef=a===ref;
+    return `<tr${esRef?' class="total"':''}><td>${a}${a===hui().slice(0,4)?' <span class="muted">(fins avui)</span>':''}</td>`+
+      o.cols.map((c,i)=>{const txt=c.eur?eur0(v[i]):f(v[i],c.d);return `<td class="n">${c.b?'<b>'+txt+'</b>':txt}</td>`+(ref?(esRef?'<td class="n muted">ref.</td>':vari(v[i],rv[i],c)):'');}).join('')+'</tr>';
+  });
+  return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">${o.titol}</h3>${sel}</div>`+
+    `<div class="scrollx" style="margin-top:8px"><table><thead><tr>${th}</tr></thead><tbody>${files.join('')}</tbody></table></div>`+
+    `<p class="muted" style="margin:8px 2px 0">${ref?'La variació de cada any és respecte al '+ref+'. ':'Tria un any a «Compara amb» per veure la diferència de cada any respecte a aquell. '}${o.nota}</p></div>`;
+}
+document.addEventListener('change',e=>{const t=e.target.closest&&e.target.closest('[data-cmpany]');if(!t)return;ctx[t.dataset.cmpany]=t.value;render();});
 function vOlives(){
   const cat=olCat();
   if(!cat.length)return '<div class="card muted">Encara no hi ha catàleg d\'olives. Ves a <b>Configuració → Olives</b> i prem «Inicialitza olives» per carregar els tipus.</div>';

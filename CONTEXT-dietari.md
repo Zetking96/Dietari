@@ -194,9 +194,9 @@ compten al dissabte d'abans: abans es perdien (cap setmana inclou el diumenge). 
 (1.112,89 €) té la factura #38 de Jarque. El proveïdor de Kalamata i Morada és A92: les seves
 factures quadren exactes amb aquestes dues olives cada mes.
 
-**Quilos per any (Compres → Olives):** `olKgAnysHTML()` mostra kg granel / llaunes / total per any amb la variació respecte a l'any anterior (la calcula l'app). 2020–2025 vénen de la constant `OL_KG_HIST` (totals de l'Excel, no hi ha compres d'aquells anys); 2026 endavant, `olKgAny()` suma `olivesNetes()` de l'any segons el `tipus` del catàleg (Llaunes / la resta = granel).
+**Quilos per any (Compres → Olives):** `olKgAnysHTML()` mostra kg granel / llaunes / total per any i un selector «Compara amb» (`anysCmpHTML`, any triat a `ctx.cmpOl`/`ctx.cmpBac`): sense any triat no hi ha variació; amb un any, cada fila es compara amb aquell. 2020–2025 vénen de la constant `OL_KG_HIST` (totals de l'Excel, no hi ha compres d'aquells anys); 2026 endavant, `olKgAny()` suma `olivesNetes()` de l'any segons el `tipus` del catàleg (Llaunes / la resta = granel).
 
-**Bacallà per any (Compres → Bacallà → Subtotals):** `bacAnysHTML()`: kg, preu mitjà (total/kg, amb IVA) i total, amb variació. 2003–2025 de la constant `BAC_HIST` ([kg, total] de l'Excel); 2026 endavant, `bacAny()` suma `compraQty`/`compraTotal` de les compres de l'any.
+**Bacallà per any (Compres → Bacallà → Subtotals):** `bacAnysHTML()`: kg, preu mitjà (total/kg, amb IVA) i total, amb el mateix selector «Compara amb». 2003–2025 de la constant `BAC_HIST` ([kg, total] de l'Excel); 2026 endavant, `bacAny()` suma `compraQty`/`compraTotal` de les compres de l'any.
 
 **`migraOlivesFactura()`** passa a *en factura* tot el que quedi com a `'fpl'`, a cada arrencada i
 sense bandera: `'fpl'` ja no es pot triar, així que tot el que n'aparegui és d'abans (una còpia
