@@ -391,6 +391,9 @@ La lògica va lligada al **rol**, no al nom → reanomenar és segur, esborrar t
   ha Treballador + Què és + De quin mes. La llista «Quotes SS al banc» només agafa el concepte
   **«Quota SS»** (`RX_SS`) o el que ja està vinculat com a SS: el Jaume no vol TGSS, autònoms ni
   altres noms semblants, que són altres coses. Res d'això no mou cap total del dietari.
+  **Només compta des de desembre del 2026** (`PERS_DES`, `persMesOk`, `persDataOk` amb la regla del
+  dimecres): abans d'aquest mes no hi ha cost, ni llistes, ni desplegables al dia, a la setmana o al
+  Banc (si un apunt ja està vinculat, el desplegable sí que surt).
 - **Factures**: pagaments múltiples amb forma de pagament i apunt al banc opcional; conversió de
   factura normal a compra.
 - **Seguretat**: auditada i tancada (RLS, bucket per carpeta d'usuari, registres tancats,

@@ -1365,7 +1365,7 @@ function lineBlockHTML(key){
         <input class="num li-quant" inputmode="decimal" placeholder="quant." value="${esc(l.quant??'')}">
         <input class="li-unitat" placeholder="unitat (caixes, kg…)" value="${esc(l.unitat||'')}" list="dl_unitats">
       </div>
-      ${persRowHTML('li-pers',l.c,l.pers)}
+      ${persRowHTML('li-pers',l.c,l.pers,ctx.data||hui())}
     </div>`;
   });
   h+=`<button class="small li-add" type="button" data-k="${key}">+ línia</button></div>`;
@@ -1589,11 +1589,11 @@ function breakdownSetmanaHTML(w,camp){
   return h;
 }
 /* ---- Calculadora d'efectiu de la setmana: el que ha entrat menys el que s'ha anat utilitzant ---- */
-function cxsRowHTML(l){return `<div class="lrow cxs-row" style="grid-template-columns:88px 1fr auto">
+function cxsRowHTML(l,mon){return `<div class="lrow cxs-row" style="grid-template-columns:88px 1fr auto">
   <input class="num cxs-imp" inputmode="decimal" placeholder="0,00" value="${l&&l.imp!=null&&l.imp!==''?l.imp:''}">
   <input class="cxs-c" placeholder="en què (pagament, canvi…)" value="${esc((l&&l.c)||'')}">
   <button class="small cxs-del" type="button" aria-label="Esborra la línia">✕</button>
-  ${persRowHTML('cxs-pers',l&&l.c,l&&l.pers)}
+  ${persRowHTML('cxs-pers',l&&l.c,l&&l.pers,typeof mon==='string'?mon:'')}
 </div>`;}
 function obreCaixaSetmana(monIso){
   const w=setmanaDe(monIso); if(!w)return;
@@ -1602,7 +1602,7 @@ function obreCaixaSetmana(monIso){
   const cos=breakdownSetmanaHTML(w,'ef')+
     `<h3 style="margin-top:14px">Efectiu que has utilitzat</h3>
     <p class="muted" style="margin:0 0 8px">Apunta el que vas traient de la caixa durant la setmana. Es resta de l'efectiu de dalt i el que queda és el que suma a la caixa d'efectiu del mes. No toca la recaptació ni les despeses.</p>
-    <div id="cxs_cont">${(lines.length?lines:[{c:'',imp:''}]).map(cxsRowHTML).join('')}</div>
+    <div id="cxs_cont">${(lines.length?lines:[{c:'',imp:''}]).map(l=>cxsRowHTML(l,monIso)).join('')}</div>
     <button class="small" id="cxs_add" type="button">+ línia</button>
     <div class="recline"><span class="l">Efectiu de la setmana</span><span class="v num">${eur0(brut)}</span></div>
     <div class="recline"><span class="l">− Efectiu utilitzat</span><span class="v num" id="cxs_out">—</span></div>
@@ -1614,7 +1614,7 @@ function obreCaixaSetmana(monIso){
     const recalc=()=>{const out=r2(read().reduce((s,l)=>s+num(l.imp),0));
       el.querySelector('#cxs_out').textContent=eur0(out);
       el.querySelector('#cxs_real').textContent=eur0(r2(brut-out));};
-    const rerender=arr=>{cont.innerHTML=(arr.length?arr:[{c:'',imp:''}]).map(cxsRowHTML).join('');recalc();};
+    const rerender=arr=>{cont.innerHTML=(arr.length?arr:[{c:'',imp:''}]).map(l=>cxsRowHTML(l,monIso)).join('');recalc();};
     cont.addEventListener('input',recalc);
     bindPersAuto(cont,'.cxs-row','.cxs-c');
     cont.addEventListener('click',e=>{const d=e.target.closest('.cxs-del');if(!d)return;
@@ -2137,7 +2137,7 @@ function formCC(m){
       <div><label>Estat</label><select id="c_est">${CC_ESTATS.map(c=>`<option ${c===m.estat?'selected':''}>${c}</option>`).join('')}</select></div>
     </div>
     <button id="c_addcat" class="small" style="margin:-4px 0 8px">+ categoria nova</button>
-    ${personal().length?(()=>{const inf=ccPersInfo(m)||{};const tip=inf.tipus||(RX_SALARI.test(m.concepte||'')&&!RX_SS.test(m.concepte||'')?'nomina':'ss');
+    ${personal().length&&(ccPersInfo(m)||persDataOk(m.data||dataDefecte()))?(()=>{const inf=ccPersInfo(m)||{};const tip=inf.tipus||(RX_SALARI.test(m.concepte||'')&&!RX_SS.test(m.concepte||'')?'nomina':'ss');
       const mesP=inf.mes!=null?inf.mes:mesDeIso(m.data||dataDefecte());
       return `<label>Treballador (quota SS o nòmina)</label><select id="c_pers">${persOptsHTML(inf.pid||'','— cap —')}</select>
       <div class="row2" id="c_persbox" style="${inf.pid?'':'display:none'}">
@@ -2527,9 +2527,15 @@ function persOptsHTML(val,buit){
   return `<option value="">${buit||'— qui ho ha cobrat? —'}</option>`+personal().map(p=>`<option value="${p.id}" ${p.id===val?'selected':''}>${esc(p.nom)}</option>`).join('')+
     (val&&!personal().some(p=>p.id===val)?`<option value="${esc(val)}" selected>(treballador esborrat)</option>`:'');
 }
+/* Personal només compta a partir de desembre del 2026 (decisió del Jaume): abans, ni cost ni
+   desplegables. Els mesos es compten com a la resta de l'app (setmana pel dimecres). */
+const PERS_DES='2026-12';
+function persMesOk(any,mes){return String(any)+'-'+String(mes+1).padStart(2,'0')>=PERS_DES;}
+function persDataOk(ds){if(!ds)return true;const w=setmanaDe(ds), a=w[2].slice(0,4);return persMesOk(a,mesSetmanaEf(w[0],a));}
 function persVisible(concepte,val){return personal().length>0&&(!!val||RX_SALARI.test(concepte||''));}
-function persRowHTML(cls,concepte,val){
+function persRowHTML(cls,concepte,val,ds){
   if(!personal().length)return '';
+  if(!val&&!persDataOk(ds))return '';
   return `<div class="li-persrow" style="grid-column:1/-1;margin:-2px 0 2px;${persVisible(concepte,val)?'':'display:none'}"><select class="${cls}" style="width:100%">${persOptsHTML(val)}</select></div>`;
 }
 /* Mostra o amaga el desplegable mentre s'escriu el concepte */
@@ -2546,6 +2552,7 @@ function bindPersAuto(root,rowSel,concSel){
 function pecesPersonal(){
   const out=[];
   for(let mes=0;mes<12;mes++){
+    if(!persMesOk(S.activeYear,mes))continue;
     isosDelMes(mes).forEach(ds=>{const d=Y().dies[ds]; if(!d)return;
       [['fpLines','Fp'],['fplLines','FpL'],['despLines','Despeses']].forEach(([k,lab])=>(d[k]||[]).forEach((l,i)=>{
         if(!l.pers&&!RX_SALARI.test(l.c||''))return;
@@ -2559,6 +2566,7 @@ function pecesPersonal(){
   (Y().cc||[]).forEach(m=>{
     if(!m.data||m.estat==='Cancelat')return;
     const inf=ccPersInfo(m);
+    if(!persMesOk(S.activeYear,inf?inf.mes:mesDeIso(m.data)))return;
     if(inf){out.push({pid:inf.pid,mes:inf.mes,tipus:inf.tipus==='nomina'?'salari':'ss',ccTipus:inf.tipus,imp:num(m.debe),font:'banc',data:m.data,desc:m.concepte||ccCatNom(m),ref:m.id});return;}
     if(RX_SS.test(m.concepte||'')||RX_SALARI.test(m.concepte||''))
       out.push({pid:'',mes:mesDeIso(m.data),tipus:RX_SS.test(m.concepte||'')?'ss':'salari',ccTipus:RX_SS.test(m.concepte||'')?'ss':'nomina',imp:num(m.debe),font:'banc',data:m.data,desc:m.concepte||ccCatNom(m),ref:m.id});
@@ -2582,7 +2590,7 @@ function costPersMes(p,mes,peces){
 function mesosPersonal(){
   const h=hui(), a=S.activeYear;
   const fins=h.slice(0,4)===a?mesDeIso(h):(h.slice(0,4)>a?11:-1);
-  return Array.from({length:fins+1},(_,i)=>i);
+  return Array.from({length:fins+1},(_,i)=>i).filter(m=>persMesOk(a,m));
 }
 const FONT_PECA={dia:'dia a dia',setm:'efectiu de la setmana',banc:'banc'};
 /* Llista de peces amb el desplegable de treballador al costat */
@@ -2594,10 +2602,11 @@ function llistaPecesHTML(peces,tipusCC){
 function vPersonal(){
   let h='<h2>Personal</h2>';
   const ps=personal();
-  h+='<p class="muted" style="margin:0 0 10px">El cost de cada treballador surt del que ja tens apuntat: les línies de salari del dia a dia o de l\'efectiu de la setmana, i les quotes SS i nòmines del Banc. A cada lloc hi ha un desplegable per dir de qui és.</p>';
+  h+='<p class="muted" style="margin:0 0 10px">A partir de desembre del 2026. El cost de cada treballador surt del que ja tens apuntat: les línies de salari del dia a dia o de l\'efectiu de la setmana, i les quotes SS i nòmines del Banc. A cada lloc hi ha un desplegable per dir de qui és.</p>';
   if(esHistoric())return h+'<div class="card muted">Els anys històrics no tenen detall de personal. Canvia a l\'any 2026 o posterior.</div>';
   const peces=pecesPersonal();
   const mesos=mesosPersonal();
+  if(!mesos.length&&S.activeYear<PERS_DES.slice(0,4))h+='<div class="warn">El personal es comptabilitza a partir de desembre del 2026. Canvia a l\'any 2026 o posterior.</div>';
   const anyPers=p=>r2(mesos.reduce((s,m)=>s+costPersMes(p,m,peces).total,0));
   h+='<div class="card"><h3>Treballadors</h3>';
   if(!ps.length)h+='<div class="muted">Encara no hi ha cap treballador. Crea\'n un amb el botó de sota.</div>';
