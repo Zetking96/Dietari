@@ -194,6 +194,8 @@ compten al dissabte d'abans: abans es perdien (cap setmana inclou el diumenge). 
 (1.112,89 €) té la factura #38 de Jarque. El proveïdor de Kalamata i Morada és A92: les seves
 factures quadren exactes amb aquestes dues olives cada mes.
 
+**Quilos per any (Compres → Olives):** `olKgAnysHTML()` mostra kg granel / llaunes / total per any amb la variació respecte a l'any anterior (la calcula l'app). 2020–2025 vénen de la constant `OL_KG_HIST` (totals de l'Excel, no hi ha compres d'aquells anys); 2026 endavant, `olKgAny()` suma `olivesNetes()` de l'any segons el `tipus` del catàleg (Llaunes / la resta = granel).
+
 **`migraOlivesFactura()`** passa a *en factura* tot el que quedi com a `'fpl'`, a cada arrencada i
 sense bandera: `'fpl'` ja no es pot triar, així que tot el que n'aparegui és d'abans (una còpia
 restaurada, per exemple). Deixa a `S._olFactAvis` quantes compres i quants euros s'han mogut, i la

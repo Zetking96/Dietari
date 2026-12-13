@@ -3900,6 +3900,53 @@ function olMes(setISO){return parseInt(setISO.slice(5,7))-1;}
 function defaultSet(){const y=parseInt(S.activeYear);const now=new Date();return now.getFullYear()===y?mondayISO(now):firstMondayY(y);}
 function navSet(setISO,delta){const d=parseISO(setISO);d.setDate(d.getDate()+delta);let s=mondayISO(d);const y=parseInt(S.activeYear),lo=firstMondayY(y),hi=lastMondayY(y);if(s<lo)s=lo;if(s>hi)s=hi;return s;}
 function olSetLabel(setISO){const a=parseISO(setISO),b=new Date(a.getFullYear(),a.getMonth(),a.getDate()+6);return a.getDate()+' '+MESOS[a.getMonth()].slice(0,3)+'. – '+b.getDate()+' '+MESOS[b.getMonth()].slice(0,3)+'.';}
+/* Quilos d'olives per any (granel / llaunes). 2020–2025 vénen de l'Excel del Jaume (només aquests
+   totals, no hi ha compres d'aquells anys); la resta d'anys es calculen de les compres. La variació la
+   calcula l'app, no es desa. */
+const OL_KG_HIST={
+ '2020':{granel:2395,llaunes:1579.3},
+ '2021':{granel:3305,llaunes:3102.5},
+ '2022':{granel:2985,llaunes:3240},
+ '2023':{granel:3030,llaunes:3590},
+ '2024':{granel:3157,llaunes:2380.4},
+ '2025':{granel:2938,llaunes:3597.6}
+};
+function olKgAny(any){
+  if(OL_KG_HIST[any])return OL_KG_HIST[any];
+  if(!S.years[any])return null;
+  const prev=S.activeYear;
+  try{
+    S.activeYear=any;
+    const tip={};(Y().olivesCat||[]).forEach(p=>tip[p.id]=/llaun/i.test(p.tipus||'')?'llaunes':'granel');
+    const t={granel:0,llaunes:0};let n=0;
+    olivesNetes().forEach(c=>{if(!c.set)return;t[tip[c.prod]||'granel']+=num(c.quant);n++;});
+    return n?{granel:r2(t.granel),llaunes:r2(t.llaunes)}:null;
+  }finally{S.activeYear=prev;}
+}
+function olKgAnysHTML(){
+  const anys=[...new Set(Object.keys(OL_KG_HIST).concat(Object.keys(S.years)))].sort().filter(a=>olKgAny(a));
+  if(!anys.length)return '';
+  const kg=v=>v.toLocaleString('ca-ES',{maximumFractionDigits:1});
+  const vari=(act,ant)=>{
+    if(ant==null||!ant)return '<td class="n muted">—</td>';
+    const d=r2(act-ant),pct=100*d/ant;
+    return `<td class="n ${d>=0?'pos':'neg'}">${d>=0?'+':'−'}${kg(Math.abs(d))}<div class="muted" style="font-size:.72rem">${d>=0?'+':'−'}${Math.abs(pct).toLocaleString('ca-ES',{minimumFractionDigits:1,maximumFractionDigits:1})} %</div></td>`;
+  };
+  let ant=null;
+  const files=anys.map(a=>{
+    const k=olKgAny(a),tot=r2(k.granel+k.llaunes);
+    const fila=`<tr${a===S.activeYear?' class="total"':''}><td>${a}${a===hui().slice(0,4)?' <span class="muted">(fins avui)</span>':''}</td>`+
+      `<td class="n">${kg(k.granel)}</td>${vari(k.granel,ant&&ant.granel)}`+
+      `<td class="n">${kg(k.llaunes)}</td>${vari(k.llaunes,ant&&ant.llaunes)}`+
+      `<td class="n"><b>${kg(tot)}</b></td>${vari(tot,ant&&ant.tot)}</tr>`;
+    ant={granel:k.granel,llaunes:k.llaunes,tot:tot};
+    return fila;
+  });
+  return '<div class="card"><h3>Quilos per any</h3><div class="scrollx"><table><thead><tr><th>Any</th>'+
+    '<th class="n">Kg granel</th><th class="n">Var.</th><th class="n">Kg llaunes</th><th class="n">Var.</th><th class="n">Total</th><th class="n">Var.</th></tr></thead><tbody>'+
+    files.join('')+'</tbody></table></div>'+
+    '<p class="muted" style="margin:8px 2px 0">La variació és respecte a l\'any anterior. Del 2020 al 2025 són els totals de l\'Excel; d\'ençà, la suma de les compres d\'olives.</p></div>';
+}
 function vOlives(){
   const cat=olCat();
   if(!cat.length)return '<div class="card muted">Encara no hi ha catàleg d\'olives. Ves a <b>Configuració → Olives</b> i prem «Inicialitza olives» per carregar els tipus.</div>';
@@ -3974,6 +4021,7 @@ function vOlives(){
   [0,1,2].forEach(q=>{h+=`<tr><td>${QN[q]}</td><td class="n">${tqq[q].toLocaleString('ca-ES')}</td><td class="n">${eur0(tq[q])}</td><td class="n">${pkg(tq[q],tqq[q])}</td>`+benCells(beneficiLinies(lq[q]))+'</tr>';});
   h+=`<tr class="total"><td>Any ${S.activeYear}</td><td class="n">${taq.toLocaleString('ca-ES')}</td><td class="n">${eur0(ta)}</td><td class="n">${pkg(ta,taq)}</td>`+benCells(benAny)+'</tr></tbody></table></div>'+
     `<p class="muted" style="margin:8px 2px 0">El benefici és el que trauries venent tots els quilos comprats al preu de venda del catàleg (o al de la compra, si n'hi has posat un a part).${benNota(benAny)}</p></div>`;
+  h+=olKgAnysHTML();
   h+=`<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Graella anual</h3><button class="small" id="olGrid">${ctx.olGrid?'Amaga':'Mostra'}</button></div>`;
   if(ctx.olGrid)h+=olGraellaHTML();
   h+='</div>';
