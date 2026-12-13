@@ -357,6 +357,18 @@ La lògica va lligada al **rol**, no al nom → reanomenar és segur, esborrar t
   mes a cada any i en dona la mitjana per setmana (`setmanesCompMesHTML`). Les setmanes es compten
   amb `setmanesDelMes`, o sigui la mateixa regla del dimecres i els moviments a mà que fan el total.
   Despeses c/c no en porta perquè van per mes natural.
+- **Vincles compres ↔ factures** (Més → «Vincles compres i factures», `vVincles`): les compres i
+  les factures de l'Excel (gener–juliol 2026) van entrar per separat. `vinculaCompraFactura` lliga
+  una compra amb la factura que **ja existeix**: la factura passa a `auto` amb `srcType/srcId` i
+  `vinculada:true`, i conserva número, import, categoria, pagaments, obs i fitxer; l'import de la
+  compra (`r.total`) s'ajusta al de la factura perquè desar-la després no mogui el FpL.
+  `desvinculaFactura` ho desfà (només les `vinculada`). Candidats: `semblancaVincle` (proveïdor,
+  import —total, base o amb IVA— i data a ≤45 dies). Desar una compra sense factura, o
+  «Converteix en compra», **proposen vincular** abans de crear res si hi ha un candidat del mateix
+  proveïdor i el mateix import (puntuació ≥6): era així com sortien factures repetides amb número
+  correlatiu i FpL doble. `facturesDuplicades`/`fusionaDuplicada`: es queda la de l'Excel i fora la
+  repetida (amb còpia abans). `syncFacturaSrc` ja **no buida** obs, mode ni taló d'una factura
+  existent. `r.senseFactura` = marcada «no té factura» (només treu la compra de la llista).
 - **Factures**: pagaments múltiples amb forma de pagament i apunt al banc opcional; conversió de
   factura normal a compra.
 - **Seguretat**: auditada i tancada (RLS, bucket per carpeta d'usuari, registres tancats,

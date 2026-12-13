@@ -838,10 +838,113 @@ function syncFacturaSrc(t,id,o){ // o={imp,dataISO,categoria,empresa,concepte}
   // si la compra es queda sense import, fora la factura I els apunts que havia deixat al banc
   if(o.imp==null||num(o.imp)===0){ if(f){esborraApuntsBanc(f.id);Y().factures=Y().factures.filter(x=>x!==f);} return; }
   const pagat=!!o.dataISO;
-  const base={imp:num(o.imp),categoria:o.categoria||'Despeses',empresa:(o.empresa||'').trim(),concepte:o.concepte||'',
-    estat:pagat?'Pagat':'Pendent',dataPagISO:pagat?o.dataISO:'',mode:'Taló',talo:'',obs:'',auto:true,srcType:t,srcId:id};
-  if(f)Object.assign(f,base);
-  else Y().factures.push(Object.assign({id:uid(),num:nextFacturaNum(),recDia:false},base));
+  const comu={imp:num(o.imp),categoria:o.categoria||'Despeses',empresa:(o.empresa||'').trim(),concepte:o.concepte||'',auto:true,srcType:t,srcId:id};
+  /* Una factura que ja existeix només rep el que surt de la compra. Abans també se li buidaven les
+     observacions (on hi ha les referències de l'Excel, «Ref. 84363») i el mode de pagament. L'estat
+     i les dates els posa aplicaPagaments, que el formulari de compra crida just després. */
+  if(f)Object.assign(f,comu);
+  else Y().factures.push(Object.assign({id:uid(),num:nextFacturaNum(),recDia:false,
+    estat:pagat?'Pagat':'Pendent',dataPagISO:pagat?o.dataISO:'',mode:'Taló',talo:'',obs:''},comu));
+}
+/* ===== Vincles entre compres i factures =====
+   Les compres i les factures que van venir de l'Excel (gener–juliol del 2026) van entrar per separat:
+   la compra a Compres i la factura a Factures, sense lligar. Desar la compra creava una factura NOVA
+   (número correlatiu i un pagament inventat amb la data de la compra): la mateixa factura dues
+   vegades, i si la data era del 22-07 endavant, el FpL comptava doble.
+   Vincular lliga la compra amb la factura que JA hi ha, sense crear-ne cap: la factura conserva el
+   número, l'import, la categoria, els pagaments, les observacions i el fitxer. L'import de la compra
+   s'ajusta al de la factura (camp «Import total»), perquè desar-la després no mogui el FpL. */
+function normProv(s){return normCerca(s).replace(/[^a-z0-9 ]/g,'').trim();}
+const COMPRA_TIPUS=['bacalla','conserva','altres'];
+function compraDe(type,id){return (Y()[type]||[]).find(x=>x.id===id)||null;}
+function compresSenseFactura(){
+  return COMPRA_TIPUS.flatMap(type=>(Y()[type]||[]).filter(r=>!compraFactura(type,r.id)&&!r.senseFactura).map(r=>({type,r})));
+}
+/* Quant s'assembla una factura a una compra: mateix proveïdor, mateix import (el total, o la base, o
+   la base amb IVA, perquè a l'Excel no sempre es va apuntar igual) i data propera. */
+function semblancaVincle(type,r,f){
+  let s=0; const m=[];
+  const a=normProv(r.prov), b=normProv(f.empresa);
+  if(a&&b&&a===b){s+=3;m.push('mateix proveïdor');}
+  else if(a&&b&&Math.min(a.length,b.length)>=3&&(a.indexOf(b)>=0||b.indexOf(a)>=0)){s+=2;m.push('proveïdor semblant');}
+  const imp=num(f.imp), tot=compraTotal(r);
+  if(Math.abs(imp-tot)<0.01){s+=3;m.push('mateix import');}
+  else if([compraBase(r),compraAmbIva(r)].some(v=>v&&Math.abs(imp-v)<0.01)){s+=2;m.push('import igual sense/amb IVA');}
+  else if(tot&&Math.abs(imp-tot)/tot<0.03){s+=1;m.push('import semblant');}
+  const dc=r.data||'', df=(primerPagament(factPags(f))||{}).data||f.dataPagISO||'';
+  if(dc&&df){const dies=Math.abs(new Date(dc)-new Date(df))/864e5;if(dies<=45){s+=1;m.push(dies<1?'mateix dia':'dates properes');}}
+  return {s,motius:m};
+}
+function candidatsFactura(type,r){
+  return Y().factures.filter(f=>!f.auto).map(f=>Object.assign({f},semblancaVincle(type,r,f)))
+    .filter(x=>x.s>=3).sort((a,b)=>b.s-a.s||num(a.f.num)-num(b.f.num));
+}
+function candidatsCompra(f){
+  return compresSenseFactura().map(x=>Object.assign(x,semblancaVincle(x.type,x.r,f)))
+    .filter(x=>x.s>=3).sort((a,b)=>b.s-a.s);
+}
+function descFactura(f){
+  const p=primerPagament(factPags(f));
+  return '#'+(f.num??'—')+' · '+(f.empresa||'(sense proveïdor)')+' · '+eur(num(f.imp))+' · '+(f.categoria||'')+(p?' · pagada '+dataCA(p.data):' · pendent');
+}
+function descCompra(type,r){
+  const noms=(r.productes||[]).map(p=>p.producte).filter(Boolean);
+  return tabNom(type)+' · '+(r.prov||'(sense proveïdor)')+' · '+(r.data?dataCA(r.data):'sense data')+' · '+eur(compraTotal(r))+
+    (noms.length?' · '+noms.slice(0,3).join(', ')+(noms.length>3?'…':''):'');
+}
+/* Lliga la compra amb la factura que ja existeix. No crea ni esborra cap factura. */
+function vinculaCompraFactura(type,r,f){
+  if(!r||!f||f.auto)return false;
+  f.auto=true; f.srcType=type; f.srcId=r.id;
+  f.vinculada=true;   // es pot desfer: la factura ja existia abans que la compra s'hi lligués
+  if(Math.abs(compraTotal(r)-num(f.imp))>0.005)r.total=num(f.imp);   // mana l'import de la factura
+  if(f.categoria)r.diaCat=f.categoria;
+  if(!r.prov&&f.empresa)r.prov=f.empresa;
+  delete r.senseFactura;
+  return true;
+}
+function confirmaVincle(type,r,f){
+  const tot=compraTotal(r), dif=Math.abs(tot-num(f.imp))>0.005;
+  return confirm('Vincular aquesta compra:\n  '+descCompra(type,r)+'\n\namb la factura:\n  '+descFactura(f)+'\n\n'+
+    'La factura conserva el número #'+(f.num??'—')+', l\'import, la categoria, els pagaments i les observacions. No es crea cap factura nova i el '+(f.categoria||'FpL')+' no es mou.'+
+    (dif?'\n\nL\'import de la compra ('+eur(tot)+') passa a ser el de la factura ('+eur(num(f.imp))+').':''));
+}
+/* ---- Factures que ja surten dues vegades: la que es va crear en desar la compra (número nou) i
+   la que hi havia de l'Excel (número de llavors), del mateix proveïdor i el mateix import ---- */
+function facturesDuplicades(){
+  const out=[];
+  Y().factures.filter(f=>f.auto&&COMPRA_TIPUS.includes(f.srcType)).forEach(nova=>{
+    const r=compraDe(nova.srcType,nova.srcId); if(!r)return;
+    // un proveïdor pot facturar el mateix import mesos diferents: es tria la de data més propera,
+    // i només si és a menys de 45 dies (o alguna de les dues no té data)
+    const dN=(primerPagament(factPags(nova))||{}).data||r.data||'';
+    const cands=Y().factures.filter(f=>!f.auto&&normProv(nova.empresa)&&normProv(f.empresa)===normProv(nova.empresa)&&Math.abs(num(f.imp)-num(nova.imp))<0.01)
+      .map(f=>{const dV=(primerPagament(factPags(f))||{}).data||f.dataPagISO||'';return {f,dies:(dN&&dV)?Math.abs(new Date(dN)-new Date(dV))/864e5:0};})
+      .filter(x=>x.dies<=45).sort((a,b)=>a.dies-b.dies);
+    if(cands.length)out.push({nova,vella:cands[0].f,type:nova.srcType,r});
+  });
+  return out;
+}
+/* Desfà un vincle fet per error: la factura torna a ser independent, tal com era */
+function desvinculaFactura(f){
+  if(!f||!f.vinculada)return false;
+  f.auto=false; delete f.srcType; delete f.srcId; delete f.vinculada;
+  return true;
+}
+/* Quant compta de més ara mateix la factura repetida al dietari (només els pagaments des del 22-07) */
+function dobleDietari(f){return r2(factPagsFets(f).filter(p=>p.data>=VINCLES_DES).reduce((s,p)=>s+num(p.imp),0));}
+/* Es queda la factura de l'Excel (amb el seu número) lligada a la compra, i fora la repetida.
+   Si la de l'Excel no tenia pagaments ni fitxer i la repetida sí, se'ls queda. */
+function fusionaDuplicada(nova,vella){
+  const type=nova.srcType, r=compraDe(type,nova.srcId);
+  if(!r)return false;
+  if(!factPags(vella).length&&factPags(nova).length)aplicaPagaments(vella,factPags(nova).map(p=>({...p,id:uid()})));
+  if(!vella.pdf&&nova.pdf){vella.pdf=nova.pdf;vella.format=vella.format||nova.format;}
+  esborraApuntsBanc(nova.id);
+  Y().factures=Y().factures.filter(x=>x!==nova);
+  vinculaCompraFactura(type,r,vella);
+  sincronitzaApuntsBanc(vella);
+  return true;
 }
 function deleteFacturaSrc(t,id){
   const f=Y().factures.find(x=>x.auto&&x.srcType===t&&x.srcId===id);
@@ -849,7 +952,7 @@ function deleteFacturaSrc(t,id){
   if(f)esborraApuntsBanc(f.id);
   Y().factures=Y().factures.filter(x=>!(x.auto&&x.srcType===t&&x.srcId===id));
 }
-function diaCatSelect(id,val){return `<select id="${id}">`+['Despeses','FpL','Fp'].map(c=>`<option ${c===(val||'Despeses')?'selected':''}>${c}</option>`).join('')+'</select>';}
+function diaCatSelect(id,val){return `<select id="${id}">`+optsAmbActual(['Despeses','FpL','Fp'],val||'Despeses')+'</select>';}
 function despCCDia(ds){const c=ccCatByRole('despcc');if(!c)return [];return Y().cc.filter(m=>m.data===ds&&m.catId===c.id&&m.estat!=='Cancelat');}
 function despCCDiaRec(ds){return despCCDia(ds).filter(m=>m.recDia).reduce((s,m)=>s+num(m.debe),0);}
 /* ----- Línies del dia (Fp/FpL/Despeses): cada línia {imp, c(concepte), rec(bool)} ----- */
@@ -1168,7 +1271,7 @@ function ingresTpvBancMes(mes){const c=ccCatByRole('tpv');if(!c)return 0;return 
 /* ================= NAVEGACIÓ ================= */
 let vista='avui'; let ctx={};
 const $=s=>document.querySelector(s);
-const VISTES={avui:vAvui,dietari:vDietari,tancament:vTancament,cc:vCC,factures:vFactures,mes:vMes,compres:vCompres,desglossament:vDesglossament,resumAnual:vResumAnual,copia:vCopia,config:vConfig};
+const VISTES={avui:vAvui,dietari:vDietari,tancament:vTancament,cc:vCC,factures:vFactures,mes:vMes,compres:vCompres,desglossament:vDesglossament,resumAnual:vResumAnual,copia:vCopia,config:vConfig,vincles:vVincles};
 /* ---- On eres l'última vegada ----
    Desar qualsevol cosa refà la pàgina sencera, i abans això et deixava sempre a dalt de tot.
    Ara la posició es guarda a sessionStorage: aguanta els refrescos de la pestanya, però obrint
@@ -1201,7 +1304,7 @@ document.getElementById('nav').addEventListener('click',e=>{
 function render(opts){
   const o=opts||{}, y=o.y!=null?o.y:window.scrollY;
   document.querySelectorAll('#nav button').forEach(b=>{
-    const grup={avui:'avui',dietari:'dietari',tancament:'dietari',cc:'cc',factures:'factures',compres:'compres',mes:'mes',desglossament:'mes',resumAnual:'mes',copia:'mes',config:'mes'}[vista];
+    const grup={avui:'avui',dietari:'dietari',tancament:'dietari',cc:'cc',factures:'factures',compres:'compres',mes:'mes',desglossament:'mes',resumAnual:'mes',copia:'mes',config:'mes',vincles:'mes'}[vista];
     b.classList.toggle('on',b.dataset.v===grup);
   });
   const fab=$('#fab');
@@ -2181,6 +2284,22 @@ function optsAmbActual(llista,actual){
   const totes=(v&&llista.indexOf(v)<0)?[...llista,v]:llista;
   return totes.map(c=>`<option value="${esc(c)}" ${c===v?'selected':''}>${esc(c)}${c===v&&llista.indexOf(v)<0?' (el que tenia)':''}</option>`).join('');
 }
+/* Bloc «Vincula a una compra que ja tens» del formulari d'una factura sense compra */
+function vinculaCompraHTML(f){
+  const totes=compresSenseFactura();
+  if(!totes.length)return '';
+  const cands=candidatsCompra(f), clau=x=>x.type+'|'+x.r.id, ids=new Set(cands.map(clau));
+  const resta=totes.filter(x=>!ids.has(clau(x))).sort((a,b)=>(a.r.prov||'').localeCompare(b.r.prov||'','ca')||(a.r.data||'').localeCompare(b.r.data||''));
+  return `<div class="lineblk" style="margin-top:12px">
+    <div class="lbhead"><span class="lbtitle">Vincula a una compra que ja tens</span></div>
+    <p class="muted" style="margin:0 0 6px">Si la compra d'aquesta factura ja és a Compres (les de l'Excel hi van entrar per separat), lliga-les aquí. La factura no canvia: es queda aquest número, l'import, la categoria i els pagaments. No es crea res de nou.</p>
+    <select id="x_vcompra"><option value="">— Tria la compra —</option>
+      ${cands.length?'<optgroup label="Les que s\'hi assemblen">'+cands.map((x,i)=>`<option value="${esc(clau(x))}">${esc(descCompra(x.type,x.r))}${i===0?' ★':''} (${esc(x.motius.join(', '))})</option>`).join('')+'</optgroup>':''}
+      ${resta.length?'<optgroup label="Totes les altres compres sense factura">'+resta.map(x=>`<option value="${esc(clau(x))}">${esc(descCompra(x.type,x.r))}</option>`).join('')+'</optgroup>':''}
+    </select>
+    <button class="small" id="x_vincula" type="button" style="margin-top:6px">Vincula</button>
+  </div>`;
+}
 function formFactura(f){
   const nou=!f;
   const numSeg=Y().factures.reduce((m,x)=>Math.max(m,num(x.num)),0)+1;
@@ -2201,6 +2320,7 @@ function formFactura(f){
     ${pdfFormatHTML(f)}
     <label>Observacions</label><textarea id="x_obs">${esc(f.obs||'')}</textarea>
     <button class="primary" id="x_desa">Desa</button>
+    ${(nou||f.auto)?'':vinculaCompraHTML(f)}
     ${(nou||f.auto)?'':`<div class="lineblk" style="margin-top:12px">
       <div class="lbhead"><span class="lbtitle">Converteix en compra</span></div>
       <p class="muted" style="margin:0 0 6px">Passa aquesta factura a Compres perquè els quilos comptin als subtotals. Manté el número, els pagaments i el PDF. Desa primer si has canviat res.</p>
@@ -2264,6 +2384,12 @@ function formFactura(f){
       if(qty==null||qty<=0){alert('Falta la quantitat ('+cfg.qtyLab.toLowerCase()+').');return;}
       if(cfg.unitatLliure&&!unitat){alert('Falta la unitat (kg, caixes, unitats…).');return;}
       if(imp==null){alert('Falta l\'import total.');return;}
+      // si la compra ja hi és (les de l'Excel), crear-ne una altra la duplicaria
+      const jaHi=candidatsCompra(f).find(x=>x.s>=6);
+      if(jaHi&&confirm('Sembla que aquesta compra ja és a Compres:\n  '+descCompra(jaHi.type,jaHi.r)+'\n\n'+
+        'Accepta: vincula-la amb aquesta factura (no es crea cap compra nova; recomanat).\nCancel·la: converteix-la igualment en una compra nova.')){
+        vinculaCompraFactura(jaHi.type,jaHi.r,f); save(); tancaModal(); render(); return;
+      }
       if(!confirm('Convertir la factura #'+(f.num??'—')+' en una compra '+deTitol(type)+':\n'+
         prod+' · '+qty+' '+(unitat||cfg.qtyLab.toLowerCase())+' · '+eur0(imp)+
         '\n\nLa factura es manté (mateix número i pagaments) i queda lligada a la compra.'))return;
@@ -2276,6 +2402,13 @@ function formFactura(f){
       if(fx){fx.auto=true;fx.srcType=type;fx.srcId=r.id;}
       save();tancaModal();go('compres',{tab:type,sub:'quatri'});
     });
+    const xv=el.querySelector('#x_vincula');
+    if(xv)xv.addEventListener('click',()=>{
+      const v=el.querySelector('#x_vcompra').value; if(!v){alert('Tria la compra.');return;}
+      const i=v.indexOf('|'), type=v.slice(0,i), r=compraDe(type,v.slice(i+1));
+      if(!r||!confirmaVincle(type,r,f))return;
+      vinculaCompraFactura(type,r,f); save(); tancaModal(); render();
+    });
     const del=el.querySelector('#x_del');
     if(del)del.addEventListener('click',()=>{if(confirm('Eliminar aquesta factura?')){
       if(f.pdf){try{sb.storage.from('factures').remove([f.pdf]);}catch(e){}}
@@ -2287,9 +2420,81 @@ function formFactura(f){
 /* ================= VISTA: MÉS (menú) ================= */
 function vMes(){
   const its=[['desglossament','▤','Desglossament de l\'any'],['exporta','⇩','Exporta a Excel (.xlsx)'],
+    ['vincles','⇄','Vincles compres i factures'],
     ['copia','⛃','Còpia de seguretat (JSON)'],['config','⚙','Configuració i anys']];
   return '<h2>Més</h2><div class="card tight menu">'+its.map(([v,ic,t])=>
     `<div class="item" data-go="${v}"><div class="t"><span class="ic">${ic}</span>${t}</div><div class="muted">›</div></div>`).join('')+'</div>';
+}
+/* ===== VISTA: VINCLES COMPRES ↔ FACTURES =====
+   Per repassar una a una les compres i les factures que van entrar per separat des de l'Excel. */
+function vVincles(){
+  let h='<h2>Vincles compres i factures</h2>';
+  if(esHistoric())return h+'<div class="card muted">Els anys històrics no tenen compres ni factures.</div>';
+  h+='<p class="muted" style="margin:0 0 10px">Les compres i les factures de l\'Excel van entrar per separat. Aquí les pots lligar una a una: la factura es queda el seu número, l\'import i els pagaments, i no se\'n crea cap de nova. Així el FpL no compta mai dues vegades.</p>';
+  const dups=facturesDuplicades();
+  if(dups.length){
+    h+=`<div class="card"><h3>Factures repetides (${dups.length})</h3><p class="muted" style="margin:0 0 8px">En desar una compra sense vincular, l'app va crear una factura nova amb número correlatiu, i la de l'Excel ja hi era. Fusionar-les deixa la de l'Excel (amb el seu número) lligada a la compra i treu la repetida.</p>`;
+    dups.forEach(d=>{
+      const doble=dobleDietari(d.nova);
+      h+=`<div class="lineblk" style="margin-bottom:8px">
+        <div><b>Es queda:</b> ${esc(descFactura(d.vella))}</div>
+        <div><b>Sobra:</b> ${esc(descFactura(d.nova))}</div>
+        <div class="muted">Compra: ${esc(descCompra(d.type,d.r))}</div>
+        ${doble?`<div class="warn" style="margin-top:6px">Ara mateix el ${esc(d.nova.categoria||'FpL')} compta ${eur(doble)} de més per culpa d'aquesta factura repetida.</div>`:''}
+        <button class="small primary" data-fusiona="${d.nova.id}|${d.vella.id}" type="button" style="margin-top:6px">Fusiona: queda la #${esc(String(d.vella.num??'—'))}</button>
+      </div>`;
+    });
+    h+='</div>';
+  }
+  const sense=compresSenseFactura().sort((a,b)=>(compraData(a.type,a.r)||'').localeCompare(compraData(b.type,b.r)||''));
+  const vinculades=COMPRA_TIPUS.reduce((s,t)=>s+(Y()[t]||[]).filter(r=>compraFactura(t,r.id)).length,0);
+  h+=`<div class="card"><h3>Compres sense factura (${sense.length})</h3><p class="muted" style="margin:0 0 8px">${vinculades} compres ja tenen la seva factura. Per a cada una de les que falten, et proposo les factures que s'hi assemblen (proveïdor, import i data).</p>`;
+  if(!sense.length)h+='<div class="muted">Totes les compres tenen la seva factura.</div>';
+  sense.forEach(x=>{
+    const cands=candidatsFactura(x.type,x.r).slice(0,3);
+    h+=`<div class="lineblk" style="margin-bottom:8px">
+      <div><b>${esc(descCompra(x.type,x.r))}</b></div>
+      ${cands.length?cands.map((c,i)=>`<button class="small${i===0?' primary':''}" data-vinc="${x.type}|${x.r.id}|${c.f.id}" type="button" style="margin:6px 6px 0 0;text-align:left">Vincula a ${esc(descFactura(c.f))}<div class="muted" style="font-size:.72rem;font-weight:400">${esc(c.motius.join(', '))}</div></button>`).join('')
+        :'<div class="muted" style="margin-top:4px">No hi ha cap factura que s\'hi assembli. Obre la compra per triar-ne una a mà, o marca-la si no en té.</div>'}
+      <div style="margin-top:6px"><button class="small" data-obrec="${x.type}|${x.r.id}" type="button">Obre la compra</button>
+        <button class="small" data-sensef="${x.type}|${x.r.id}" type="button">No té factura</button></div>
+    </div>`;
+  });
+  h+='</div>';
+  const marcades=COMPRA_TIPUS.flatMap(type=>(Y()[type]||[]).filter(r=>r.senseFactura&&!compraFactura(type,r.id)).map(r=>({type,r})));
+  if(marcades.length){
+    h+=`<div class="card"><h3>Marcades «no té factura» (${marcades.length})</h3>`+
+      marcades.map(x=>`<div class="item" style="cursor:default"><div class="s">${esc(descCompra(x.type,x.r))}</div><button class="small" data-tornaf="${x.type}|${x.r.id}" type="button">Torna-la a la llista</button></div>`).join('')+'</div>';
+  }
+  return h;
+}
+let copiaFusioFeta=false;
+function bindVincles(){
+  const parts=s=>{const p=s.split('|');return {type:p[0],r:compraDe(p[0],p[1]),fid:p[2]};};
+  document.querySelectorAll('[data-vinc]').forEach(b=>b.addEventListener('click',()=>{
+    const p=parts(b.dataset.vinc), f=Y().factures.find(x=>x.id===p.fid&&!x.auto);
+    if(!p.r||!f||!confirmaVincle(p.type,p.r,f))return;
+    vinculaCompraFactura(p.type,p.r,f); save(); render();
+  }));
+  document.querySelectorAll('[data-obrec]').forEach(b=>b.addEventListener('click',()=>{const p=parts(b.dataset.obrec);if(p.r)formCompra(p.type,p.r);}));
+  document.querySelectorAll('[data-sensef]').forEach(b=>b.addEventListener('click',()=>{
+    const p=parts(b.dataset.sensef); if(!p.r)return;
+    if(!confirm('Marcar que aquesta compra no té factura?\n\n'+descCompra(p.type,p.r)+'\n\nNomés la treu d\'aquesta llista: no canvia cap xifra.'))return;
+    p.r.senseFactura=true; save(); render();
+  }));
+  document.querySelectorAll('[data-tornaf]').forEach(b=>b.addEventListener('click',()=>{const p=parts(b.dataset.tornaf);if(p.r){delete p.r.senseFactura;save();render();}}));
+  document.querySelectorAll('[data-fusiona]').forEach(b=>b.addEventListener('click',()=>{
+    const [nId,vId]=b.dataset.fusiona.split('|');
+    const nova=Y().factures.find(x=>x.id===nId), vella=Y().factures.find(x=>x.id===vId);
+    if(!nova||!vella)return;
+    const doble=dobleDietari(nova);
+    if(!confirm('Fusionar les dues factures?\n\nEs queda: '+descFactura(vella)+'\nS\'esborra: '+descFactura(nova)+'\n\n'+
+      'La compra queda lligada a la #'+(vella.num??'—')+'.'+(!factPags(vella).length&&factPags(nova).length?' Com que la de l\'Excel no tenia pagaments, s\'hi passen els de la repetida.':'')+
+      (doble?'\n\nEl '+(nova.categoria||'FpL')+' baixa '+eur(doble)+': ara compta dues vegades.':'\n\nCap xifra del dietari no es mou.')+
+      (copiaFusioFeta?'':'\n\nAbans es baixarà una còpia de seguretat.')))return;
+    if(!copiaFusioFeta){ if(!copiaAbans('fusionar-factures'))return; copiaFusioFeta=true; }
+    fusionaDuplicada(nova,vella); save(); render();
+  }));
 }
 function bindMes(){
   document.querySelectorAll('[data-go]').forEach(el=>el.addEventListener('click',()=>{
@@ -2526,7 +2731,7 @@ function vCompra(type){
       const r=it.r;
       h+=`<div class="card tight" data-cerca="${esc(normCerca([r.prov,...(r.productes||[]).map(p=>p.producte)].join(' ')))}">
         <div class="item clickable" data-editinv="${type}|${r.id}" style="padding:2px 0 6px">
-          <div><div class="t">${r.prov?`<span style="${PLNK}" data-provresum="${esc(r.prov)}">${esc(r.prov)}</span>`:'(sense proveïdor)'}${mix?' <span class="chip pagat">factura</span>':''}</div><div class="s">${(dd=>dd?dataCA(dd):'sense data')(compraData(type,r))}${(np=>np>1?' · '+np+' pagaments':'')(compraPags(type,r).length)} · ${(r.productes||[]).length} producte(s)</div></div>
+          <div><div class="t">${r.prov?`<span style="${PLNK}" data-provresum="${esc(r.prov)}">${esc(r.prov)}</span>`:'(sense proveïdor)'}${mix?' <span class="chip pagat">factura</span>':''}</div><div class="s">${(dd=>dd?dataCA(dd):'sense data')(compraData(type,r))}${(np=>np>1?' · '+np+' pagaments':'')(compraPags(type,r).length)} · ${(r.productes||[]).length} producte(s) · ${(fl=>fl?'factura #'+esc(String(fl.num??'—')):(r.senseFactura?'sense factura':'<span class="chip pendent">sense factura</span>'))(compraFactura(type,r.id))}</div></div>
           <div class="imp num">${eur0(compraTotal(r))}</div></div>
         <div class="scrollx"><table><thead><tr><th>Producte</th><th class="n">${cfg.qtyLab}</th><th class="n">Import</th><th class="n">IVA</th><th class="n">€/${cfg.unitLab}<div class="muted" style="font-weight:400;font-size:.62rem">amb IVA</div></th><th class="n">Venda</th><th class="n">% Ben.</th></tr></thead><tbody>`;
       (r.productes||[]).forEach(p=>{const qty=num(p.qty),imp=num(p.imp),cost=costUnitat(p),ben=benefPct(p);
@@ -2815,7 +3020,24 @@ function formCompra(type,r){
       <span class="muted p-calc" style="font-size:.8rem"></span>
       <button class="small p-del" type="button">✕ treu</button>
     </div></div>`;
-  modal(mTitle(nou?'Nova factura '+deTitol(type):'Edita factura')+`
+  /* Compra sense factura (les de l'Excel): es pot lligar a la factura que ja existeix en lloc de
+     crear-ne una de nova amb un número correlatiu */
+  let vincHTML='';
+  if(!fLig&&!nou){
+    const cands=candidatsFactura(type,r), ids=new Set(cands.map(x=>x.f.id));
+    const delProv=Y().factures.filter(f=>!f.auto&&!ids.has(f.id)&&normProv(f.empresa)&&normProv(f.empresa)===normProv(r.prov))
+      .sort((a,b)=>num(a.num)-num(b.num));
+    vincHTML=`<div class="warn" style="margin-bottom:10px"><b>Factura d'aquesta compra</b><br>
+      Aquesta compra no està vinculada a cap factura. Si la factura ja és a Factures, tria-la aquí: es queda el seu número, els seus pagaments i el seu fitxer, i no se'n crea cap de nova.
+      <select id="cp_vinc" style="margin-top:8px">
+        <option value="">— No la vinculis: crea'n una de nova amb número nou —</option>
+        ${cands.length?'<optgroup label="Les que s\'hi assemblen">'+cands.map((x,i)=>`<option value="${x.f.id}">${esc(descFactura(x.f))}${i===0?' ★':''} (${esc(x.motius.join(', '))})</option>`).join('')+'</optgroup>':''}
+        ${delProv.length?'<optgroup label="Altres factures del mateix proveïdor">'+delProv.map(f=>`<option value="${f.id}">${esc(descFactura(f))}</option>`).join('')+'</optgroup>':''}
+      </select>
+      ${cands.length?'':'<div class="muted" style="margin-top:6px">No n\'he trobat cap que s\'hi assembli. Si la factura existeix amb un altre proveïdor o import, obre-la a Factures i vincula-la des d\'allà.</div>'}
+    </div>`;
+  }
+  modal(mTitle(nou?'Nova factura '+deTitol(type):'Edita factura')+vincHTML+`
     <label>Núm. intern</label><input id="cp_num" class="num" inputmode="numeric" value="${fLig&&fLig.num!=null?fLig.num:nextFacturaNum()}">
     <label>Proveïdor</label><input id="cp_prov" list="dl_provs" value="${esc(r.prov||'')}">
     <datalist id="dl_provs">${dlOpts(provList())}</datalist>
@@ -2838,6 +3060,7 @@ function formCompra(type,r){
     ${pdfFormatHTML(fLig)}
     <p class="muted" style="margin:4px 0">Es crea una factura lligada amb el total. La data de la factura és la del pagament. Mentre no hi hagi cap pagament fet, la factura surt com a <b>pendent</b> (un taló amb data futura també queda pendent fins que arribi el dia).</p>
     <button class="primary" id="cp_desa">Desa</button>
+    ${fLig&&fLig.vinculada?`<button class="small" id="cp_desvinc" type="button" style="width:100%;margin-top:8px">Desvincula de la factura #${esc(String(fLig.num??'—'))} (si l'has lligat malament)</button>`:''}
     ${nou?'':'<button class="danger" id="cp_del" style="width:100%;margin-top:8px">Elimina</button>'}
   `,el=>{
     const cont=el.querySelector('#cp_prods');
@@ -2883,6 +3106,29 @@ function formCompra(type,r){
       bt.disabled=true; const etiq=bt.textContent; bt.textContent='Desant…';
       const deixa=()=>{bt.disabled=false;bt.textContent=etiq;};
       const productes=readProds().filter(p=>p.producte||p.qty!=null||p.imp!=null||p.pv!=null||p.iva!=null||p.unitat);
+      /* Vincle amb una factura que ja existeix: la triada al desplegable, o, si no se n'ha triat cap i
+         n'hi ha una del mateix proveïdor i el mateix import, la que proposa l'app abans de crear-ne una
+         de nova. Així no queda la mateixa factura dues vegades (ni el FpL comptat doble). */
+      const provF=el.querySelector('#cp_prov').value.trim(), catF=el.querySelector('#cp_cat').value, totF=totalManual();
+      const vSel=el.querySelector('#cp_vinc');
+      let fVinc=vSel&&vSel.value?Y().factures.find(x=>x.id===vSel.value&&!x.auto):null, jaConfirmat=false;
+      if(!fVinc&&!fLig){
+        const millor=candidatsFactura(type,{id:r.id,prov:provF,data:r.data||'',productes,total:totF}).find(x=>x.s>=6);
+        if(millor&&confirm('Sembla que la factura d\'aquesta compra ja és a Factures:\n  '+descFactura(millor.f)+'\n\n'+
+          'Accepta: vincula-la (no es crea cap factura nova; recomanat).\nCancel·la: crea\'n una de nova igualment.')){fVinc=millor.f;jaConfirmat=true;}
+      }
+      if(fVinc){
+        const obj={id:r.id||uid(),prov:provF,data:r.data||'',diaCat:catF,productes,total:totF};
+        if(!jaConfirmat&&!confirmaVincle(type,obj,fVinc)){deixa();return;}
+        if(r.id){const i=Y()[type].findIndex(x=>x.id===r.id);Y()[type][i]=obj;}else Y()[type].push(obj);
+        vinculaCompraFactura(type,obj,fVinc);
+        const nomsV=productes.map(p=>p.producte).filter(Boolean);
+        // el número, els pagaments i el fitxer són els de la factura: el que hi hagi al formulari no compta
+        syncFacturaSrc(type,obj.id,{imp:compraTotal(obj),categoria:obj.diaCat,empresa:fVinc.empresa||obj.prov,concepte:cfg.concepte+(nomsV.length?' · '+nomsV.join(', '):'')});
+        sincronitzaApuntsBanc(fVinc);
+        save();tancaModal();render();
+        return;
+      }
       const pagaments=readPagaments();
       if(pagaments.some(p=>num(p.imp)&&!p.data)){deixa();alert('Hi ha un pagament amb import però sense data.');return;}
       if(!confirmaDatesAny(pagaments.map(p=>p.data),'El pagament')){deixa();return;}
@@ -2903,6 +3149,11 @@ function formCompra(type,r){
         try{ await aplicaPdf(fNou); }catch(e){ alert('La compra s\'ha desat, però el fitxer NO s\'ha pujat. Torna-ho a provar obrint-la de nou.'); }
         sincronitzaApuntsBanc(fNou);}
       save();tancaModal();render();
+    });
+    const dv=el.querySelector('#cp_desvinc');
+    if(dv)dv.addEventListener('click',()=>{
+      if(!confirm('Desvincular aquesta compra de la factura #'+(fLig.num??'—')+'?\n\nLa factura queda com era, independent, i la compra torna a sortir com a «sense factura». No s\'esborra res.'))return;
+      desvinculaFactura(fLig); save(); tancaModal(); render();
     });
     const del=el.querySelector('#cp_del');
     if(del)del.addEventListener('click',()=>{if(confirm('Eliminar aquesta factura?')){Y()[type]=Y()[type].filter(x=>x.id!==r.id);deleteFacturaSrc(type,r.id);save();tancaModal();render();}});
@@ -4006,7 +4257,7 @@ document.addEventListener('keydown',e=>{
 function bindVista(){
   ({avui:bindAvui,dietari:bindDietari,tancament:bindTancament,cc:bindCC,factures:bindFactures,
     mes:bindMes,compres:bindCompres,copia:bindCopia,config:bindConfig,desglossament:bindDesglossament,
-    resumAnual:bindDietari}[vista]||(()=>{}))();
+    resumAnual:bindDietari,vincles:bindVincles}[vista]||(()=>{}))();
 }
 aplicaPrivat();   // abans de res: si ho vas deixar amagat, ha d'arrencar amagat
 arrenca();
