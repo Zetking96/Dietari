@@ -369,6 +369,10 @@ La lògica va lligada al **rol**, no al nom → reanomenar és segur, esborrar t
   correlatiu i FpL doble. `facturesDuplicades`/`fusionaDuplicada`: es queda la de l'Excel i fora la
   repetida (amb còpia abans). `syncFacturaSrc` ja **no buida** obs, mode ni taló d'una factura
   existent. `r.senseFactura` = marcada «no té factura» (només treu la compra de la llista).
+- **Factures per revisar** (targeta a dalt de Factures, `revisioFacturesHTML`): les que no tenen
+  compra associada (`facturaTeCompra`: `auto` + `srcType` de compra + la compra existeix) i les
+  que tenen més pagaments (també previstos) que import. «Està bé» desa `f.okSenseCompra` o
+  `f.okPagament={pagat,imp}`; aquest darrer torna a avisar si canvien els pagaments o l'import.
 - **Factures**: pagaments múltiples amb forma de pagament i apunt al banc opcional; conversió de
   factura normal a compra.
 - **Seguretat**: auditada i tancada (RLS, bucket per carpeta d'usuari, registres tancats,

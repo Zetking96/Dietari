@@ -2191,6 +2191,47 @@ function dataDefecte(){const h=hui();return h.slice(0,4)===S.activeYear?h:S.acti
 const F_CATS=['Despeses','FpL','Fp'];
 const F_MODES=['Taló','Transferència','Domiciliació','Metàl·lic'];
 const F_CONCEPTES=['Bacallà','Conserva','Olives','Paper','Gestoria','Llum','Quota Associació','Altres'];
+/* ===== Factures per revisar =====
+   Dues llistes perquè el Jaume decideixi si estan bé: les que no tenen cap compra associada i les
+   que tenen més pagaments que import. «Està bé» queda desat a la factura: `okSenseCompra`, i
+   `okPagament={pagat,imp}` (si després canvien els pagaments o l'import, torna a sortir). */
+function facturaTeCompra(f){return !!(f&&f.auto&&COMPRA_TIPUS.includes(f.srcType)&&compraDe(f.srcType,f.srcId));}
+function factPagatTot(f){return r2(factPags(f).reduce((s,p)=>s+num(p.imp),0));}
+function excesRevisat(f){const o=f.okPagament;return !!(o&&Math.abs(num(o.pagat)-factPagatTot(f))<0.005&&Math.abs(num(o.imp)-num(f.imp))<0.005);}
+function revisioFactures(){
+  const r={sense:[],senseOk:[],exces:[],excesOk:[]};
+  Y().factures.slice().sort((a,b)=>num(a.num)-num(b.num)).forEach(f=>{
+    if(!facturaTeCompra(f))(f.okSenseCompra?r.senseOk:r.sense).push(f);
+    if(factPagatTot(f)>num(f.imp)+0.005)(excesRevisat(f)?r.excesOk:r.exces).push(f);
+  });
+  return r;
+}
+function revItemHTML(f,tipus,fet){
+  const pg=factPagatTot(f), imp=num(f.imp);
+  const det=tipus==='exces'?`Import ${eur(imp)} · pagat ${eur(pg)} · <b>${eur(r2(pg-imp))} de més</b>`
+    :esc(f.concepte||'')+(f.categoria?' · '+esc(f.categoria):'')+(factPags(f).length?' · '+factPags(f).length+' pagament(s)':' · sense pagaments');
+  return `<div class="item" data-fac="${f.id}"><div><div class="t">#${esc(String(f.num??'—'))} · ${esc(f.empresa||'(sense proveïdor)')} <span class="muted" style="font-weight:400">· ${eur(imp)}</span></div><div class="s">${det}</div></div>`+
+    (fet?`<button class="small" data-revdesfes="${tipus}|${f.id}" type="button">Torna-la a revisar</button>`
+        :`<button class="small" data-revok="${tipus}|${f.id}" type="button">Està bé</button>`)+'</div>';
+}
+function revisioFacturesHTML(){
+  const rv=revisioFactures(), ob=ctx.revObert||{};
+  if(!rv.sense.length&&!rv.exces.length&&!rv.senseOk.length&&!rv.excesOk.length)return '';
+  // items: [{f,tipus}] ; fet: ja donades per bones (botó per tornar-les a revisar)
+  const sec=(clau,titol,items,fet,expl)=>{
+    if(!items.length)return '';
+    const obert=!!ob[clau];
+    return `<div class="item clickable" data-revtog="${clau}" style="cursor:pointer"><div class="t">${obert?'▾':'▸'} ${titol} (${items.length})</div></div>`+
+      (obert?(expl?`<p class="muted" style="margin:4px 2px 8px">${expl}</p>`:'')+items.map(x=>revItemHTML(x.f,x.tipus,fet)).join(''):'');
+  };
+  const amb=(llista,tipus)=>llista.map(f=>({f,tipus}));
+  const pend=rv.sense.length+rv.exces.length;
+  return `<div class="card tight"><h3 style="margin:6px 4px">Per revisar ${pend?'<span class="chip pendent">'+pend+'</span>':'<span class="muted" style="font-weight:400">· tot revisat</span>'}</h3>`+
+    sec('sense','Sense compra associada',amb(rv.sense,'sense'),false,'Factures que no estan lligades a cap compra de '+esc(tabNom('bacalla'))+', '+esc(tabNom('conserva'))+' o '+esc(tabNom('altres'))+'. Toca-la per obrir-la (des d\'allà la pots vincular a una compra) o prem «Està bé» si no n\'ha de tenir (llum, gestoria…).')+
+    sec('exces','Pagaments per sobre de l\'import',amb(rv.exces,'exces'),false,'La suma dels pagaments (també els previstos) supera l\'import de la factura. Toca-la per corregir-la, o prem «Està bé» si és correcte.')+
+    sec('fet','Ja revisades',[...amb(rv.senseOk,'sense'),...amb(rv.excesOk,'exces')],true,'Les que has donat per bones. «Torna-la a revisar» la torna a la seva llista.')+
+    '</div>';
+}
 function vFactures(){
   const q=(ctx.q||'').toLowerCase(); const fEstat=ctx.estat||'Tots';
   let fs=Y().factures.slice().sort((a,b)=>(b.num||0)-(a.num||0));
@@ -2201,7 +2242,8 @@ function vFactures(){
   let h=`<h2>Factures</h2>
   <div class="searchbar"><input id="f_q" type="search" placeholder="Cerca: proveïdor, núm. taló…" value="${esc(ctx.q||'')}"></div>
   <div class="subtabs">${['Tots','Pendent','Pagat'].map(e=>`<button data-estat="${e}" class="${e===fEstat?'on':''}">${e}</button>`).join('')}</div>
-  <div class="card tight"><div class="item" style="cursor:default"><div class="t">Pendent de pagar</div><div class="imp pend num">${eur0(pend)}</div></div></div>`;
+  <div class="card tight"><div class="item" style="cursor:default"><div class="t">Pendent de pagar</div><div class="imp pend num">${eur0(pend)}</div></div></div>
+  ${revisioFacturesHTML()}`;
   if(!fs.length)h+='<div class="card muted">Cap factura amb aquest filtre.</div>';
   else h+='<div class="card tight">'+fs.map(f=>`
     <div class="item" data-fac="${f.id}"><div>
@@ -2230,6 +2272,17 @@ function obreFacturaSrc(f){
 }
 function bindFactures(){
   $('#f_q').addEventListener('input',e=>{ctx.q=e.target.value; refrescaSuau();});
+  document.querySelectorAll('[data-revtog]').forEach(el=>el.addEventListener('click',()=>{
+    const k=el.dataset.revtog, o={...(ctx.revObert||{})}; if(o[k])delete o[k]; else o[k]=true; ctx.revObert=o; render();}));
+  const revF=s=>{const i=s.indexOf('|');return {tipus:s.slice(0,i),f:Y().factures.find(x=>x.id===s.slice(i+1))};};
+  document.querySelectorAll('[data-revok]').forEach(b=>b.addEventListener('click',e=>{
+    e.stopPropagation(); const {tipus,f}=revF(b.dataset.revok); if(!f)return;
+    if(tipus==='sense')f.okSenseCompra=true; else f.okPagament={pagat:factPagatTot(f),imp:num(f.imp)};
+    save(); render();}));
+  document.querySelectorAll('[data-revdesfes]').forEach(b=>b.addEventListener('click',e=>{
+    e.stopPropagation(); const {tipus,f}=revF(b.dataset.revdesfes); if(!f)return;
+    if(tipus==='sense')delete f.okSenseCompra; else delete f.okPagament;
+    save(); render();}));
   document.querySelectorAll('[data-estat]').forEach(b=>b.addEventListener('click',()=>{ctx.estat=b.dataset.estat;render();}));
   document.querySelectorAll('[data-fac]').forEach(el=>el.addEventListener('click',()=>{
     const f=Y().factures.find(x=>x.id===el.dataset.fac);
