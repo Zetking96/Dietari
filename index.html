@@ -1391,9 +1391,7 @@ function vAvui(){
     <div id="blkFp">${lineBlockHTML('fp')}</div>
     <div id="blkFpl">${lineBlockHTML('fpl')}</div>
     <div id="blkDesp">${lineBlockHTML('desp')}</div>
-    <datalist id="dl_concepte_fp">${dlOpts(conceptesUsats('fpLines'))}</datalist>
-    <datalist id="dl_concepte_fpl">${dlOpts(conceptesUsats('fplLines'))}</datalist>
-    <datalist id="dl_concepte_desp">${dlOpts(conceptesUsats('despLines'))}</datalist>
+    ${(o=>`<datalist id="dl_concepte_fp">${o}</datalist><datalist id="dl_concepte_fpl">${o}</datalist><datalist id="dl_concepte_desp">${o}</datalist>`)(dlOpts(nomsProductes('dia')))}
     <datalist id="dl_unitats">${dlOpts(unitatsUsades())}</datalist>
     <label for="f_obs">Observacions (talons, factures, ingressos al banc…)</label>
     <textarea id="f_obs">${esc(d.obs||'')}</textarea>
@@ -2405,7 +2403,7 @@ function formFactura(f){
       <p class="muted" style="margin:0 0 6px">Passa aquesta factura a Compres perquè els quilos comptin als subtotals. Manté el número, els pagaments i el PDF. Desa primer si has canviat res.</p>
       <div class="row3">
         <select id="x_cvtipus"><option value="bacalla">Bacallà</option><option value="conserva">Conserva</option><option value="altres">Altres</option></select>
-        <input id="x_cvprod" placeholder="Producte (Filet…)">
+        <input id="x_cvprod" placeholder="Producte (Filet…)" list="dl_cvprod"><datalist id="dl_cvprod">${dlOpts(nomsProductes('bacalla'))}</datalist>
         <input id="x_cvqty" class="num" inputmode="decimal" placeholder="Quantitat">
       </div>
       <input id="x_cvunitat" list="dl_unitats_compra" placeholder="unitat (kg, caixes…)" style="display:none;margin-top:6px">
@@ -2451,6 +2449,7 @@ function formFactura(f){
     const cvTipus=el.querySelector('#x_cvtipus');
     if(cvTipus)cvTipus.addEventListener('change',()=>{
       el.querySelector('#x_cvunitat').style.display=COMPRA_CFG[cvTipus.value].unitatLliure?'':'none';
+      el.querySelector('#dl_cvprod').innerHTML=dlOpts(nomsProductes(cvTipus.value));   // els productes del tipus triat
     });
     const cvProd=el.querySelector('#x_cvprod');
     if(cvProd)cvProd.addEventListener('input',()=>aplicaUnitatFila(cvProd,el.querySelector('#x_cvunitat')));
@@ -2970,6 +2969,21 @@ function compraData(type,r){
 }
 function compraLines(type){return (Y()[type]||[]).flatMap(r=>(r.productes||[]).map(p=>({producte:(p.producte||'').trim(),qty:num(p.qty),imp:num(p.imp),iva:p.iva,pv:p.pv,unitat:(p.unitat||'').trim(),prov:r.prov,data:compraData(type,r),invId:r.id})));}
 function prodNames(type){return [...new Set(compraLines(type).map(p=>p.producte).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ca'));}
+/* Noms per als desplegables (datalist) en escriure un producte: de TOTS els anys, no només de
+   l'obert (si no, al gener el desplegable sortiria buit), i un sol cop per producte encara que
+   s'hagi escrit de maneres diferents («Brandada», «brandada»): es proposa la forma més usada.
+   tipus: 'bacalla' | 'conserva' | 'altres' (factures d'Altres + línies del dia amb quantitat)
+          | 'dia' (conceptes de totes les línies del dia, de tots els blocs, + productes d'Altres) */
+function nomsProductes(tipus){
+  const compta={};
+  const posa=n=>{const s=String(n||'').trim(), k=normCerca(s); if(!k)return; const m=compta[k]=compta[k]||{}; m[s]=(m[s]||0)+1;};
+  Object.values(S.years||{}).forEach(y=>{
+    (y[tipus==='dia'?'altres':tipus]||[]).forEach(r=>(r.productes||[]).forEach(p=>posa(p.producte)));
+    if(tipus==='altres'||tipus==='dia')Object.values(y.dies||{}).forEach(d=>['fpLines','fplLines','despLines'].forEach(k=>
+      (d[k]||[]).forEach(l=>{if(tipus==='dia'||l.quant!=null)posa(l.c);})));
+  });
+  return Object.values(compta).map(m=>Object.keys(m).sort((a,b)=>m[b]-m[a]||a.localeCompare(b,'ca'))[0]).sort((a,b)=>a.localeCompare(b,'ca'));
+}
 /* ---- Benefici previst d'un conjunt de línies de compra ----
    És el que trauries si venguessis tot el que has comprat al preu de venda apuntat, comparat amb
    el cost AMB IVA (el que et costa de veritat), igual que el «% benefici» de cada línia de compra.
@@ -3459,7 +3473,7 @@ function formCompra(type,r){
     <label>Proveïdor</label><input id="cp_prov" list="dl_provs" value="${esc(r.prov||'')}">
     <datalist id="dl_provs">${dlOpts(provList())}</datalist>
     <label>Categoria al dietari</label>${diaCatSelect('cp_cat',r.diaCat)}
-    <datalist id="${dlId}">${dlOpts(prodNames(type))}</datalist>
+    <datalist id="${dlId}">${dlOpts(nomsProductes(type))}</datalist>
     ${mix?`<datalist id="dl_unitats_compra">${dlOpts(unitatsCompra())}</datalist>`:''}
     <h3>Productes</h3>
     <div id="cp_prods">${prods.map(prowHTML).join('')}</div>
