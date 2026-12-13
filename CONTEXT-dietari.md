@@ -176,12 +176,16 @@ La destinació per defecte de cada oliva també es canvia directament des de la 
 paga» del catàleg (`olPagSelectHTML`, `[data-olpag]`), sense obrir la fitxa; tant la fitxa com el
 desplegable fan servir `ofereixPagACompres()` per oferir aplicar-ho a les compres ja fetes.
 Regla del Jaume (desembre 2026): **només Kalamata i Morada van «en factura»; la resta, a Fp.**
-**Excepció que no s'ha de «corregir»:** les compres d'olives de gener a juny del 2026 (76 compres,
-11.459,96 €) són «en factura» encara que no siguin Kalamata ni Morada. Venen de la importació de
-l'Excel, i el seu cost ja és dins de les línies de Fp importades (el Jaume ho va confirmar; el Fp
-quadra exacte amb l'Excel). Passar-les a Fp les comptaria dues vegades. La Perla del 6-04
-(1.112,89 €) a més té la factura #38 de Jarque. El proveïdor de Kalamata i Morada és A92: les
-seves factures quadren exactes amb aquestes dues olives cada mes.
+**Regla per data (13-12-2026): les olives de gener a juny del 2026 no sumen mai al dietari**
+(`olSumaAlDietari`, `OL_IMPORT_FINS='2026-07-01'`). Aquells mesos el Fp del dietari és el de les
+línies importades de l'Excel, que ja inclouen el que es pagava d'olives (el Jaume ho va confirmar;
+el Fp quadra exacte amb l'Excel). Les compres d'olives d'aquells mesos són només el detall
+(quilos, preu, benefici) i poden portar la seva destinació de veritat (Fp o factura) sense moure
+cap xifra. Substitueix l'excepció anterior («deixar-les en factura a posta»), que va acabar
+comptant 4.131,45 € dues vegades quan el desplegable del catàleg les va passar a Fp. **Tot lloc
+nou on una oliva sumi al dietari ha de passar per `olSumaAlDietari()`.** La Perla del 6-04
+(1.112,89 €) té la factura #38 de Jarque. El proveïdor de Kalamata i Morada és A92: les seves
+factures quadren exactes amb aquestes dues olives cada mes.
 
 **`migraOlivesFactura()`** passa a *en factura* tot el que quedi com a `'fpl'`, a cada arrencada i
 sense bandera: `'fpl'` ja no es pot triar, així que tot el que n'aparegui és d'abans (una còpia
@@ -377,14 +381,10 @@ La lògica va lligada al **rol**, no al nom → reanomenar és segur, esborrar t
   (`confirmaUnitats`). Es canvia a Compres → Altres → Resum per article (✎ i «Unifica»,
   `obreUnitatProd`): demana l'equivalència de cada unitat antiga i converteix quantitat i preu de
   venda (també `pvProd`), mai l'import. Bacallà (kg) i Conserva (unitats) no en tenen.
-- **Tercera destinació d'olives, `bloc:'excel'`** («Ja comptat al Fp (Excel)», `OL_EXCEL`): per a
-  compres de gener–juny 2026 que venien de l'Excel marcades «en factura» sense ser-ho. **No suma res**
-  (el cost ja és a les línies de Fp importades): igual que «en factura», però dient la veritat.
-  Només es tria a la revisió (`obreRevisioOlivesFactura`, botó a Olives quan hi ha olives «en
-  factura» sense factura vinculada) i només per a compres `olImportada`; no surt al catàleg ni a
-  setmanes noves, i la graella setmanal la conserva en desar. Proposta (`propostaOliva`): oliva de
-  factura → es queda; gener–juny → 'excel'; juliol endavant → 'fp'. Aplicar fa còpia i ensenya
-  quant puja el Fp de cada mes.
+- **Revisar olives «en factura»** (`obreRevisioOlivesFactura`, botó a Olives quan n'hi ha sense
+  factura vinculada): per a cadascuna, «En factura» o «Fp», amb la proposta del catàleg
+  (`propostaOliva`). Les de gener–juny surten com a «Fp (dins del Fp de l'Excel)» i no mouen res;
+  l'impacte que s'ensenya abans d'aplicar és només el de juliol endavant. Aplicar fa còpia.
 - **Olives en factura ↔ factura**: `olivesCompres[].fact = id de la factura`. Una factura pot
   portar diverses olives (A92: Kalamata + Morada cada mes); vincular **no toca** la factura ni cap
   xifra. Pendents (`olivesPendentsFactura`): «en factura», sense `fact` ni `senseFactura`, i fora
