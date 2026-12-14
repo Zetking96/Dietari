@@ -3120,6 +3120,18 @@ function vProductes(){
     `<p class="muted" style="margin:8px 2px 0">Benefici = quantitat × preu de venda − cost amb IVA (amb recàrrec d'equivalència l'IVA no es recupera). És el que trauries si ho venguessis tot al preu apuntat.${benNota(bA)}</p></div>`;
   return h;
 }
+/* «Totes les compres de l'any» al Resum anual (les mateixes xifres que a Compres → Productes), i
+   el benefici net: benefici previst de les compres menys les despeses de l'any (Despeses + c/c). */
+function compresAnyResumHTML(desp){
+  const ls=PROD_GRUPS.flatMap(([type])=>productesGrup(type).flatMap(p=>p.ls));
+  if(!ls.length)return '';
+  const b=beneficiLinies(ls), net=b.ben-desp, pctNet=b.venda?100*net/b.venda:null;
+  return `<div class="card"><h3>Totes les compres de l'any</h3>`+kpiGrid([['Cost amb IVA',eur0(costAmbIva(ls))],['Venda prevista',eur0(b.venda)],['Benefici',eur0(b.ben)],['% benefici',b.pct!=null?b.pct.toFixed(1)+' %':'—']])+
+    `<div class="recline" style="margin-top:10px"><span class="l">Benefici de les compres</span><span class="v num">${eur0(b.ben)}</span></div>`+
+    `<div class="recline"><span class="l">− Despeses de l'any (+ c/c)</span><span class="v num">${eur0(-desp)}</span></div>`+
+    `<div class="recline"><span class="l"><b>Benefici menys despeses</b></span><span class="v num ${net>=0?'pos':'neg'}"><b>${eur0(net)}</b>${pctNet!=null?' ('+pctNet.toFixed(1)+' % de la venda)':''}</span></div>`+
+    `<p class="muted" style="margin:8px 2px 0">Benefici = quantitat × preu de venda − cost amb IVA, com a Compres → Productes. Després s'hi resten les despeses de l'any (les del dia a dia i les de c/c).${benNota(b)}</p></div>`;
+}
 /* Posa o canvia el preu de venda d'un producte per a l'any obert */
 function editaPvProd(type,clau,nom,unitat){
   const olId=type==='olives'?clau.split('|')[1]:null;
@@ -4490,6 +4502,7 @@ function vResumAnual(){
   h+='<tr class="total"><td>Any</td>'+KS.map(k=>`<td class="n">${eur0(any[k])}</td>`).join('')+coefCellHTML(any.rec,any.desp+any.fp,true)+'</tr>';
   h+='</tbody></table></div>'+
     '<p class="muted" style="margin:8px 2px 0">Coeficient = (Recaptació ÷ (Despeses + Fp + FpL) − 1) × 100%</p></div>';
+  if(!esHistoric())h+=compresAnyResumHTML(any.desp);
   h+=comparativaAnualHTML();
   // % de recaptació per dia de la setmana (cal el detall diari: als anys històrics no hi és)
   if(esHistoric())return h;

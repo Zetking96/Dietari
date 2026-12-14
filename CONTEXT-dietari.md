@@ -196,7 +196,9 @@ factures quadren exactes amb aquestes dues olives cada mes.
 
 **Quilos per any (Compres → Olives):** `olKgAnysHTML()` mostra kg granel / llaunes / total per any i un selector «Compara amb» (`anysCmpHTML`, any triat a `ctx.cmpOl`/`ctx.cmpBac`): sense any triat no hi ha variació; amb un any, cada fila es compara amb aquell. 2020–2025 vénen de la constant `OL_KG_HIST` (totals de l'Excel, no hi ha compres d'aquells anys); 2026 endavant, `olKgAny()` suma `olivesNetes()` de l'any segons el `tipus` del catàleg (Llaunes / la resta = granel).
 
-**Bacallà per any (Compres → Bacallà → Subtotals):** `bacAnysHTML()`: kg, preu mitjà (total/kg, amb IVA) i total, amb el mateix selector «Compara amb». 2003–2025 de la constant `BAC_HIST` ([kg, total] de l'Excel); 2026 endavant, `bacAny()` suma `compraQty`/`compraTotal` de les compres de l'any.
+**Bacallà per any (Compres → Bacallà → Subtotals):** `bacAnysHTML()`: kg, preu mitjà (total/kg, amb IVA) i total, amb el mateix selector «Compara amb».
+
+**Resum anual → «Totes les compres de l'any»:** `compresAnyResumHTML(desp)`, darrere dels Quatrimestres (no als anys històrics): les mateixes xifres que Compres → Productes (`beneficiLinies` sobre totes les línies de `PROD_GRUPS`) i, a sota, benefici − Despeses de l'any (+ c/c) = «Benefici menys despeses». 2003–2025 de la constant `BAC_HIST` ([kg, total] de l'Excel); 2026 endavant, `bacAny()` suma `compraQty`/`compraTotal` de les compres de l'any.
 
 **`migraOlivesFactura()`** passa a *en factura* tot el que quedi com a `'fpl'`, a cada arrencada i
 sense bandera: `'fpl'` ja no es pot triar, així que tot el que n'aparegui és d'abans (una còpia
