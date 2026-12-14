@@ -3430,8 +3430,8 @@ function prodResumHTML(type,nm){
   const uProd=cfg.unitatLliure?[...new Set(ls.map(p=>p.unitat).filter(Boolean))]:[];
   if(cfg.unitatLliure&&uProd.length>1){
     let h='<div class="warn">Aquest producte s\'ha comprat amb unitats diferents ('+uProd.map(esc).join(', ')+'), per això les quantitats no se sumen entre elles.</div>';
-    h+='<h3>Totes les compres</h3><div class="scrollx"><table><thead><tr><th>Data</th><th>Proveïdor</th><th class="n">Quantitat</th><th class="n">Import</th><th class="n">€/unitat amb IVA</th></tr></thead><tbody>';
-    ls.forEach(p=>{const c=costUnitat(p);h+=`<tr><td>${p.data?dataCA(p.data):'—'}</td><td>${p.prov?`<span style="${PLNK}" data-provresum="${esc(p.prov)}">${esc(p.prov)}</span>`:''}</td><td class="n">${p.qty.toLocaleString('ca-ES')} ${esc(p.unitat)}</td><td class="n">${eur0(p.imp)}</td><td class="n">${c?c.toFixed(2):'—'}</td></tr>`;});
+    h+='<h3>Totes les compres <span class="muted" style="font-weight:400;font-size:.75rem">· clica-hi per corregir-la</span></h3><div class="scrollx"><table><thead><tr><th>Data</th><th>Proveïdor</th><th class="n">Quantitat</th><th class="n">Import</th><th class="n">€/unitat amb IVA</th></tr></thead><tbody>';
+    ls.forEach(p=>{const c=costUnitat(p);h+=`<tr class="clickable" data-edcompra="${type}|${esc(p.invId||'')}"><td>${p.data?dataCA(p.data):'—'}</td><td>${p.prov?`<span style="${PLNK}" data-provresum="${esc(p.prov)}">${esc(p.prov)}</span>`:''}</td><td class="n">${p.qty.toLocaleString('ca-ES')} ${esc(p.unitat)}</td><td class="n">${eur0(p.imp)}</td><td class="n">${c?c.toFixed(2):'—'}</td></tr>`;});
     return h+'</tbody></table></div>';
   }
   if(cfg.unitatLliure)cfg=Object.assign({},cfg,{qtyLab:'Quantitat',unitLab:uProd[0]||'unitat'});
@@ -3446,8 +3446,8 @@ function prodResumHTML(type,nm){
   h+=`<h3>Per quatrimestre</h3><table><thead><tr><th>Període</th><th class="n">${cfg.qtyLab}</th><th class="n">Import</th></tr></thead><tbody>`;
   [0,1,2].forEach(qn=>{if(tq[qn])h+=`<tr><td>${QUATRIN[qn]}</td><td class="n">${tq[qn].q.toLocaleString('ca-ES')}</td><td class="n">${eur0(tq[qn].imp)}</td></tr>`;});
   h+='</tbody></table>';
-  h+=`<h3>Totes les compres</h3><div class="scrollx"><table><thead><tr><th>Data</th><th>Proveïdor</th><th class="n">${cfg.qtyLab}</th><th class="n">Import</th><th class="n">€/${cfg.unitLab} amb IVA</th></tr></thead><tbody>`;
-  ls.forEach(p=>{const c=costUnitat(p);h+=`<tr><td>${p.data?dataCA(p.data):'—'}</td><td>${p.prov?`<span style="${PLNK}" data-provresum="${esc(p.prov)}">${esc(p.prov)}</span>`:''}</td><td class="n">${p.qty.toLocaleString('ca-ES')}</td><td class="n">${eur0(p.imp)}</td><td class="n">${c?c.toFixed(2):'—'}</td></tr>`;});
+  h+=`<h3>Totes les compres <span class="muted" style="font-weight:400;font-size:.75rem">· clica-hi per corregir-la</span></h3><div class="scrollx"><table><thead><tr><th>Data</th><th>Proveïdor</th><th class="n">${cfg.qtyLab}</th><th class="n">Import</th><th class="n">€/${cfg.unitLab} amb IVA</th></tr></thead><tbody>`;
+  ls.forEach(p=>{const c=costUnitat(p);h+=`<tr class="clickable" data-edcompra="${type}|${esc(p.invId||'')}"><td>${p.data?dataCA(p.data):'—'}</td><td>${p.prov?`<span style="${PLNK}" data-provresum="${esc(p.prov)}">${esc(p.prov)}</span>`:''}</td><td class="n">${p.qty.toLocaleString('ca-ES')}</td><td class="n">${eur0(p.imp)}</td><td class="n">${c?c.toFixed(2):'—'}</td></tr>`;});
   h+='</tbody></table></div>';
   return h;
 }
@@ -3456,6 +3456,10 @@ function bindResumLinks(el){
   el.querySelectorAll('[data-prodresum]').forEach(x=>x.addEventListener('click',e=>{e.stopPropagation();const s=x.dataset.prodresum,i=s.indexOf('|');obreProdResum(s.slice(0,i),s.slice(i+1));}));
   el.querySelectorAll('[data-provresum]').forEach(x=>x.addEventListener('click',e=>{e.stopPropagation();obreProvResum(x.dataset.provresum);}));
   el.querySelectorAll('[data-olresum]').forEach(x=>x.addEventListener('click',e=>{e.stopPropagation();obreOlivaResum(x.dataset.olresum);}));
+  el.querySelectorAll('tr[data-edcompra]').forEach(tr=>tr.addEventListener('click',()=>{
+    const s=tr.dataset.edcompra,i=s.indexOf('|'),t=s.slice(0,i),r=(Y()[t]||[]).find(x=>String(x.id)===s.slice(i+1));
+    if(r){tancaModal();formCompra(t,r);}
+  }));
   el.querySelectorAll('[data-ccconcresum]').forEach(x=>x.addEventListener('click',e=>{e.stopPropagation();obreCCConcepteResum(x.dataset.ccconcresum);}));
 }
 function obreProdResum(type,nm){modal(mTitle(nm)+prodResumHTML(type,nm),el=>bindResumLinks(el));}
@@ -3681,7 +3685,7 @@ function articlesAltres(){
 function liniesArticleAltres(key){
   const out=[];
   compraLines('altres').forEach(p=>{if(artKey(p.producte,p.unitat)===key)
-    out.push({data:p.data,origen:'Factura',detall:p.prov||'',q:p.qty,imp:p.imp});});
+    out.push({data:p.data,origen:'Factura',detall:p.prov||'',q:p.qty,imp:p.imp,invId:p.invId});});
   invLinies().forEach(l=>{if(artKey(l.c,l.unitat)===key)
     out.push({data:l.ds,origen:'Dia a dia',detall:l.bloc,q:l.quant,imp:l.imp,ds:l.ds});});
   return out.sort((a,b)=>(a.data||'')<(b.data||'')?1:-1);
@@ -3702,15 +3706,16 @@ function articleAltresHTML(key){
   h+='</tbody></table>';
   h+='<h3>Totes les compres ('+ls.length+')</h3><div class="scrollx"><table><thead><tr><th>Data</th><th>D\'on surt</th><th class="n">Quantitat</th><th class="n">Import</th></tr></thead><tbody>';
   ls.forEach(f=>{
-    const clic=f.ds?` class="clickable" data-dia="${f.ds}"`:'';
+    const clic=f.ds?` class="clickable" data-dia="${f.ds}"`:f.invId?` class="clickable" data-edcompra="altres|${esc(f.invId)}"`:'';
     h+=`<tr${clic}><td>${f.data?dataCA(f.data):'—'}</td><td>${esc(f.origen)}${f.detall?' · '+esc(f.detall):''}</td><td class="n">${f.q.toLocaleString('ca-ES')}</td><td class="n">${eur0(f.imp)}</td></tr>`;});
-  h+='</tbody></table></div><p class="muted">Les línies «Dia a dia» venen de les quantitats que poses a Fp/FpL/Despeses a l\'entrada del dia; clica-hi per obrir aquell dia.</p>';
+  h+='</tbody></table></div><p class="muted">Les línies «Dia a dia» venen de les quantitats que poses a Fp/FpL/Despeses a l\'entrada del dia; clica-hi per obrir aquell dia. Clica una factura per obrir-la i corregir-ne la quantitat, la unitat o l\'import.</p>';
   return h;
 }
 function obreArticleAltres(key){
   const art=articlesAltres().find(a=>a.key===key); if(!art)return;
   modal(mTitle(art.nom+(art.unitat?' · '+art.unitat:''))+articleAltresHTML(key),el=>{
     el.querySelectorAll('tr[data-dia]').forEach(tr=>tr.addEventListener('click',()=>{tancaModal();go('avui',{data:tr.dataset.dia});}));
+    bindResumLinks(el);
   });
 }
 function formCompra(type,r,opts){
