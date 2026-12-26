@@ -1,0 +1,22 @@
+# Config local de Claude Code (no es publica)
+.claude/
+.agents/
+skills-lock.json
+
+# Fitxers temporals i del sistema
+Thumbs.db
+desktop.ini
+.DS_Store
+*.tmp
+*.log
+
+# Còpies de seguretat / exports locals
+*.xlsx
+*.bak
+
+# Dades i notes privades: MAI al repositori (és públic)
+privat/
+CONTEXT-dietari.md
+docs/
+historic-dades*.json
+dietari_copia_*.json
