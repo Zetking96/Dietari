@@ -1214,6 +1214,17 @@ const HIST_CAMPS=['rec','tpv','desp','dcc','fp','fpl'];
 /* Un bloc de l'històric («mesos», «bacalla», «olives»…), o buit si encara no s'ha carregat */
 function histBloc(b){return (S&&S.hist&&S.hist[b])||{};}
 function teHist(){return !!(S&&S.hist&&S.hist.mesos);}
+/* Sense l'històric, els anys 2020–2025 surten a zero i les comparatives del Dietari (fletxes del
+   mes, setmanes per mes i bloc del Resum anual) desapareixen. Cal dir-ho: el desembre del 2026 van
+   desaparèixer en silenci i semblava que la funció s'havia esborrat. */
+function avisHistHTML(){
+  if(teHist()||vista==='copia')return '';
+  if(!esHistoric()&&vista!=='dietari'&&vista!=='resumAnual')return '';
+  return '<div class="warn" style="margin-bottom:12px"><b>Falten les xifres del 2020 al 2025.</b> '+
+    (esHistoric()?'Per això aquest any surt a zero.':'Per això no surten les comparatives amb l\'any anterior ni les setmanes de cada mes.')+
+    ' Tria el fitxer <b>historic-dades.json</b> i tornaran; només cal fer-ho un cop.'+
+    '<label for="avisHistFile" style="margin-top:8px">Carrega les xifres</label><input type="file" id="avisHistFile" accept=".json,application/json"></div>';
+}
 /* Comprova un fitxer d'històric i en torna només els camps coneguts. Llança un error si no quadra. */
 function validaHist(d){
   const h=d&&d.tipus==='dietari-historic'&&d.hist;
@@ -1511,10 +1522,9 @@ function render(opts){
   const potAfegir=!esHistoric()&&(['cc','factures'].includes(vista)||(vista==='compres'&&ctx.sub!=='inventari'&&ctx.tab!=='productes'));
   fab.style.display=potAfegir?'block':'none';
   $('#calcBtn').style.display='block';   // la calculadora és a totes les pestanyes
-  const avisHist=esHistoric()&&!teHist()&&vista!=='copia'
-    ?'<div class="warn" style="margin-bottom:12px">Les xifres del 2020 al 2025 encara no estan carregades: per això surten a zero. Carrega-les a Més → Còpia de seguretat.</div>':'';
-  $('#view').innerHTML=avisHist+VISTES[vista]();
+  $('#view').innerHTML=avisHistHTML()+VISTES[vista]();
   bindVista();
+  const ih=$('#avisHistFile'); if(ih)ih.addEventListener('change',()=>llegeixFitxerHist(ih));
   scrollA(o.top?0:y);
   desaPos();
 }
@@ -4856,14 +4866,16 @@ async function carregaHist(text){
   clearTimeout(saveTimer); await pushRemote();
   alert(savePending?'Carregades en aquest dispositiu, però encara NO són al núvol. Revisa la connexió i no tanquis l\'app fins que el punt sigui verd.':'Xifres històriques carregades i desades al núvol.');
 }
+/* Llegeix el fitxer triat (des de Còpia de seguretat o des de l'avís) i el carrega */
+function llegeixFitxerHist(input){
+  const f=input.files[0];if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>carregaHist(r.result);
+  r.onerror=()=>alert('No s\'ha pogut llegir el fitxer.');
+  r.readAsText(f);
+}
 function bindCopia(){
-  $('#impHist').addEventListener('change',e=>{
-    const f=e.target.files[0];if(!f)return;
-    const r=new FileReader();
-    r.onload=()=>carregaHist(r.result);
-    r.onerror=()=>alert('No s\'ha pogut llegir el fitxer.');
-    r.readAsText(f);
-  });
+  $('#impHist').addEventListener('change',e=>llegeixFitxerHist(e.target));
   $('#expJson').addEventListener('click',()=>descarregaCopia(''));
   $('#impJson').addEventListener('change',e=>{
     const f=e.target.files[0];if(!f)return;
